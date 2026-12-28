@@ -1,12 +1,10 @@
 """Dựng video dọc 1080x1920: mỗi cảnh một khung chữ kèm giọng đọc."""
 
-import asyncio
 import json
 import os
 import random
 import re
 import subprocess
-import time
 from pathlib import Path
 
 import httpx
@@ -14,6 +12,7 @@ import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from . import config
+from .tts import speak
 
 SIZE = (1080, 1920)
 FONTS = ("C:/Windows/Fonts/segoeuib.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -122,6 +121,54 @@ def text_layer(text: str, path: Path, size: int, center: int, color: str = "whit
     image.save(path)
 
 
+def phrases(marks: list, words: int) -> list[list]:
+    """Gom từ thành cụm, ngắt khi đủ số từ hoặc giọng ngừng (hết câu)."""
+    groups: list[list] = []
+    for mark in marks:
+        if not groups or len(groups[-1]) >= words or mark[1] - groups[-1][-1][2] > 0.25:
+            groups.append([])
+        groups[-1].append(mark)
+    return groups
+
+
+def karaoke(audio: Path, duration: float, words: int) -> list[tuple[str, int, float, float]]:
+    """(cụm chữ, vị trí từ đang đọc, bắt đầu, kết thúc). Rỗng nếu không có mốc từng từ."""
+    timing = audio.with_suffix(".words.json")
+    marks = json.loads(timing.read_text(encoding="utf-8")) if timing.exists() else []
+    out = []
+    i = 0
+    for group in phrases(marks, words):
+        chunk = " ".join(w[0] for w in group)
+        before = 0
+        for n, word in enumerate(group):
+            start = 0.0 if i + n == 0 else word[1]
+            end = marks[i + n + 1][1] if i + n + 1 < len(marks) else duration
+            out.append((chunk, before, round(start, 3), round(end, 3)))
+            before += len(word[0].split())
+        i += len(group)
+    return out
+
+
+def highlight_layer(chunk: str, active: int, path: Path, size: int, center: int) -> None:
+    """Cụm chữ trắng, từ đang đọc màu vàng."""
+    image = Image.new("RGBA", SIZE)
+    draw = ImageDraw.Draw(image)
+    face = font(size)
+    lines = wrap(draw, chunk, face, SIZE[0] - 160)
+    y = center - len(lines) * size * 1.4 / 2
+    # Mốc giọng đọc có thể gồm nhiều tiếng trong một "từ" nên đếm theo tiếng.
+    index = 0
+    for line in lines:
+        x = SIZE[0] / 2 - draw.textlength(line, font=face) / 2
+        for word in line.split():
+            draw.text((x, y), word, font=face, fill="#ffe14d" if index == active else "white", stroke_width=5,
+                      stroke_fill="black")
+            x += draw.textlength(word + " ", font=face)
+            index += 1
+        y += size * 1.4
+    image.save(path)
+
+
 def captions(voice: str, duration: float, words: int = 5) -> list[tuple[str, float, float]]:
     """Chia lời đọc thành cụm ngắn, thời gian tỉ lệ theo số ký tự."""
     tokens = voice.split()
@@ -135,39 +182,13 @@ def captions(voice: str, duration: float, words: int = 5) -> list[tuple[str, flo
     return out
 
 
-async def _synthesize(text: str, path: Path) -> None:
-    """Ghi file tiếng, kèm mốc thời gian từng từ để làm phụ đề."""
-    import edge_tts
-
-    words = []
-    stream = edge_tts.Communicate(text, config.get("VOICE", "vi-VN-HoaiMyNeural"), boundary="WordBoundary").stream()
-    with path.open("wb") as audio:
-        async for event in stream:
-            if event["type"] == "audio":
-                audio.write(event["data"])
-            elif event["type"] == "WordBoundary":  # đơn vị 100 nano giây
-                words.append([event["text"], event["offset"] / 1e7, (event["offset"] + event["duration"]) / 1e7])
-    path.with_suffix(".words.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
-
-
-def speak(text: str, path: Path) -> None:
-    for attempt in range(7):
-        try:
-            asyncio.run(_synthesize(text, path))
-            return
-        except Exception:  # dịch vụ thỉnh thoảng ngắt kết nối
-            if attempt == 6:
-                raise
-            time.sleep(min(30, 5 * (attempt + 1)))
-
-
 def subtitles(voice: str, audio: Path, duration: float, words: int) -> list[tuple[str, float, float]]:
     """Dùng mốc từng từ nếu có, không thì ước lượng theo số ký tự."""
     timing = audio.with_suffix(".words.json")
     marks = json.loads(timing.read_text(encoding="utf-8")) if timing.exists() else []
     if not marks:
         return captions(voice, duration, words)
-    groups = [marks[i:i + words] for i in range(0, len(marks), words)]
+    groups = phrases(marks, words)
     starts = [0.0] + [g[0][1] for g in groups[1:]]
     return [(" ".join(w[0] for w in g), round(start, 3), round(end, 3))
             for g, start, end in zip(groups, starts, starts[1:] + [duration])]
@@ -211,9 +232,14 @@ def scene_clip(scene: dict, folder: Path, i: int, voice, note: str, media: Path 
     icon = folder / f"{i}-icon.png"
     if not moving and not media and emoji_layer(scene.get("emoji", ""), icon):
         layers.insert(0, (icon, 0, length))
-    for n, (chunk, start, end) in enumerate(subtitles(scene["voice"], audio, length, 5)):
+    lit = karaoke(audio, length, 5)
+    for n, (chunk, active, start, end) in enumerate(lit):
         layers.append((folder / f"{i}-cap{n}.png", start, end))
-        text_layer(chunk, layers[-1][0], 62, 1350, "#ffe14d")
+        highlight_layer(chunk, active, layers[-1][0], 66, 1350)
+    if not lit:
+        for n, (chunk, start, end) in enumerate(captions(scene["voice"], length, 5)):
+            layers.append((folder / f"{i}-cap{n}.png", start, end))
+            text_layer(chunk, layers[-1][0], 62, 1350, "#ffe14d")
     if note:
         layers.append((folder / f"{i}-note.png", 0, length))
         text_layer(note, layers[-1][0], 40, 1600)

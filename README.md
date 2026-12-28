@@ -26,6 +26,9 @@ Windows: `./setup.ps1` làm các bước trên; `./setup.ps1 -Schedule` đặt l
 
 Phụ đề khớp theo từng từ, cảnh quay đổi khoảng mỗi 4 giây. Hai cách làm này tham khảo từ [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo).
 
+## Giọng đọc
+`TTS_CHAIN` là thứ tự thử, ví dụ `elevenlabs,openai,edge`. `openai` dùng `OPENAI_API_KEY` (hoặc máy chủ tương thích qua `OPENAI_TTS_URL`). Phụ đề sáng theo từng từ chỉ có với `edge`; dịch vụ khác hiện phụ đề theo cụm.
+
 ## Video giải thích (ngang 16:9, thử nghiệm)
 ```bash
 python -m studio make "Con đường tơ lụa" --style explainer

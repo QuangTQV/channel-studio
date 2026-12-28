@@ -213,3 +213,25 @@ def test_long_explainer_scene_with_close_up(tmp_path):
 
     part = explainer.clip({"heading": "A", "voice": "một hai ba"}, {"bg": svg, "front": svg}, tmp_path, 0, long_tone)
     assert video.duration_of(part) > 8
+
+
+def test_voice_falls_back_to_next_service(monkeypatch, tmp_path):
+    from studio import tts
+
+    def broken(text, path):
+        raise ConnectionError
+
+    monkeypatch.setitem(tts.PROVIDERS, "edge", broken)
+    monkeypatch.setitem(tts.PROVIDERS, "openai", lambda t, p: p.write_bytes(b"x") > 0)
+    monkeypatch.setenv("TTS_CHAIN", "edge,openai")
+    tts.speak("a", tmp_path / "a.mp3")
+    assert (tmp_path / "a.mp3").read_bytes() == b"x"
+    monkeypatch.setenv("TTS_CHAIN", "edge")
+    with pytest.raises(RuntimeError):
+        tts.speak("a", tmp_path / "b.mp3")
+
+
+def test_word_highlight_positions(tmp_path):
+    (tmp_path / "a.words.json").write_text('[["thế giới",0.1,0.8],["đổi",0.9,1.2],["thay",1.5,2.0]]', encoding="utf-8")
+    assert video.karaoke(tmp_path / "a.mp3", 3.0, 2) == [
+        ("thế giới đổi", 0, 0.0, 0.9), ("thế giới đổi", 2, 0.9, 1.5), ("thay", 0, 1.5, 3.0)]
