@@ -23,10 +23,12 @@ FPS = 30
 FADE = 0.4  # giây chuyển cảnh mờ dần
 SHEET = 20  # số ảnh trên một tờ gửi cho AI xem
 MAX_PICTURES = 120
+POP = 0.12
 
 SYSTEM = """Bạn là người làm video review phim, anime, manga bằng tiếng Việt, giọng kể lôi cuốn và có chính kiến.
 Chỉ trả về JSON: {"title": "dưới 90 ký tự", "description": "2-3 câu", "hashtags": ["..."],
 "scenes": [{"heading": "tối đa 6 từ", "voice": "1-2 câu, tối đa 30 từ"}]}
+Câu đầu tiên phải níu người xem: tối đa 12 từ, nêu ngay điều lạ, mâu thuẫn hoặc câu hỏi; không chào hỏi.
 Đây là bài bình luận, đánh giá: nêu điểm hay, điểm dở, ai nên xem. Không kể lại toàn bộ cốt truyện, không tiết lộ đoạn kết.
 Chỉ dùng tình tiết có trong phần tư liệu; không bịa nhân vật, sự kiện, lời thoại hay số liệu."""
 
@@ -141,21 +143,20 @@ class Shot:
         width, height = self.size
         progress = min(1, max(0, (now - self.start) / (self.end - self.start + FADE)))
         progress = progress * progress * (3 - 2 * progress)  # vào và ra êm
-        # Biến đổi affine cho độ lệch lẻ pixel nên không bị rung như cắt theo số nguyên.
+        # resize theo khung số thực: lệch lẻ pixel nên không rung như cắt theo số nguyên, lại nhanh.
         if strip is None:
             zoom = 1 + 0.09 * (progress if self.number % 2 == 0 else 1 - progress)
-            return back.transform(self.size, Image.AFFINE,
-                                  (1 / zoom, 0, width / 2 * (1 - 1 / zoom), 0, 1 / zoom, height / 2 * (1 - 1 / zoom)),
-                                  Image.BICUBIC)
+            x, y = width / 2 * (1 - 1 / zoom), height / 2 * (1 - 1 / zoom)
+            return back.resize(self.size, Image.BILINEAR, box=(x, y, width - x, height - y))
         out = back.copy()
         if strip.width > width:  # lia ngang
-            window = strip.transform((width, strip.height), Image.AFFINE,
-                                     (1, 0, progress * (strip.width - width), 0, 1, 0), Image.BILINEAR)
+            left = progress * (strip.width - width)
+            window = strip.resize((width, strip.height), Image.BILINEAR, box=(left, 0, left + width, strip.height))
             out.paste(window, (0, (height - strip.height) // 2))
             return out
         travel = max(0, strip.height - height)
-        window = strip.transform((strip.width, min(height, strip.height)), Image.AFFINE,
-                                 (1, 0, 0, 0, 1, progress * travel), Image.BILINEAR)
+        tall, top = min(height, strip.height), progress * travel
+        window = strip.resize((strip.width, tall), Image.BILINEAR, box=(0, top, strip.width, top + tall))
         out.paste(window, ((width - strip.width) // 2, (height - window.height) // 2))
         return out
 
@@ -177,12 +178,21 @@ def cropped(path: Path) -> tuple[Image.Image, tuple[int, int]]:
     return layer.crop(box), box[:2]
 
 
+def popped(layer: Image.Image, corner: tuple[int, int], age: float) -> tuple[Image.Image, tuple[int, int]]:
+    """Phụ đề nảy nhẹ từ 80% lên đủ cỡ trong 0,12 giây."""
+    if age >= POP:
+        return layer, corner
+    scale = 0.8 + 0.2 * age / POP
+    small = layer.resize((max(1, round(layer.width * scale)), max(1, round(layer.height * scale))), Image.BILINEAR)
+    return small, (corner[0] + (layer.width - small.width) // 2, corner[1] + (layer.height - small.height) // 2)
+
+
 def render(scenes: list[dict], pictures: list[Path], folder: Path, size: tuple[int, int], voice=video.speak,
            seconds_per_picture: float = 4.5, note: str = "") -> Path:
     width, height = size
     shots: list[Shot] = []
     words: list[tuple[float, float, Path]] = []  # (từ, đến, lớp chữ)
-    sounds, clock, used = [], 0.0, 0
+    sounds, cuts, clock, used = [], [], 0.0, 0
     for i, scene in enumerate(scenes):
         audio, wav = folder / f"{i}.mp3", folder / f"{i}.wav"
         if not audio.exists():  # chạy tiếp thì không gọi lại giọng đọc
@@ -213,22 +223,27 @@ def render(scenes: list[dict], pictures: list[Path], folder: Path, size: tuple[i
             layer = folder / "note.png"
             video.text_layer(note, layer, 36, round(height * (0.2 if width > height else 0.66)), canvas=size)
             words.append((clock, clock + length, layer))
+        cuts.append(clock)
         clock += length
 
     playlist, track = folder / "sounds.txt", folder / "track.wav"
     playlist.write_text("".join(f"file '{p.name}'\n" for p in sounds), encoding="utf-8")
     video.ffmpeg("-f", "concat", "-safe", "0", "-i", playlist, "-c", "copy", track)
+    track = video.soundtrack(track, cuts[1:], folder / "mix.wav")
 
     output = folder / "video.mp4"
     process = subprocess.Popen(
         [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-         "-s", f"{width}x{height}", "-r", str(FPS), "-i", "-", "-i", str(track), "-c:v", "libx264", "-crf", "20",
+         "-s", f"{width}x{height}", "-r", str(FPS), "-i", "-", "-i", str(track), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
          "-pix_fmt", "yuv420p", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000", "-c:a", "aac", "-b:a", "192k",
          "-shortest", "-movflags", "+faststart", str(output)],
         stdin=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     loaded: dict[Path, tuple] = {}
     try:
-        for index in range(round(clock * FPS)):
+        total = round(clock * FPS)
+        for index in range(total):
+            if index and index % max(1, total // 10) == 0:
+                log.info("Đang dựng hình %s%%", round(100 * index / total))
             now = index / FPS
             image = frame_at(shots, now)
             for start, end, path in words:
@@ -236,7 +251,8 @@ def render(scenes: list[dict], pictures: list[Path], folder: Path, size: tuple[i
                     if path not in loaded:
                         loaded[path] = cropped(path)
                     layer, corner = loaded[path]
-                    image.paste(layer, corner, layer)
+                    front, spot = popped(layer, corner, now - start) if "-cap" in path.name else (layer, corner)
+                    image.paste(front, spot, front)
             process.stdin.write(image.tobytes())
     finally:
         process.stdin.close()

@@ -552,3 +552,26 @@ def test_upload_comic_from_web_page(monkeypatch):
     finally:
         jobs.release()
         server.shutdown()
+
+
+def test_soundtrack_adds_whoosh_and_ducks_music(monkeypatch, tmp_path):
+    from studio import config, recap, video
+
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    voice = tmp_path / "v.wav"
+    video.ffmpeg("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "3", voice)
+    monkeypatch.setenv("SFX", "0")
+    assert video.soundtrack(voice, [1.0], tmp_path / "a.wav") == voice
+    monkeypatch.setenv("SFX", "1")
+    mixed = video.soundtrack(voice, [1.0, 2.0], tmp_path / "b.wav")
+    assert abs(video.duration_of(mixed) - 3) < 0.05
+    loud = video.run_ffmpeg("-i", mixed, "-af", "volumedetect", "-f", "null", "-")
+    assert float(loud.split("max_volume:")[1].split()[0]) > -40  # nghe được tiếng vút
+    (tmp_path / "assets" / "music").mkdir(parents=True)
+    video.ffmpeg("-f", "lavfi", "-i", "sine=frequency=220:duration=1", tmp_path / "assets" / "music" / "m.mp3")
+    assert abs(video.duration_of(video.soundtrack(voice, [], tmp_path / "c.wav")) - 3) < 0.05
+
+    layer = recap.Image.new("RGBA", (100, 40))
+    small, spot = recap.popped(layer, (10, 10), 0)
+    assert small.size == (80, 32) and spot == (20, 14)
+    assert recap.popped(layer, (10, 10), 1) == (layer, (10, 10))

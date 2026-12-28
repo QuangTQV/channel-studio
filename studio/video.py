@@ -270,10 +270,40 @@ def scene_clip(scene: dict, folder: Path, i: int, voice, note: str, media: Path 
         inputs += ["-i", layer]
         # Biểu tượng trượt lên lúc vào cảnh rồi nhấp nhô nhẹ.
         motion = ":y='160*max(0,1-t/0.35)+16*sin(2.5*t)':eval=frame" if layer == icon else ""
+        if "-cap" in layer.name and (not lit or lit[int(layer.stem.split("-cap")[1])][1] == 0):  # cụm chữ mới hiện
+            motion = f":y='40*max(0,1-(t-{start})/0.12)':eval=frame"
         graph.append(f"[v{n}][{n + 2}:v]overlay=enable='between(t,{start},{end})'{motion}[v{n + 1}]")
     ffmpeg(*inputs, "-filter_complex", ";".join(graph), "-map", f"[v{len(layers)}]", "-map", "1:a", "-af", "apad",
            "-t", f"{length:.3f}", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", part)
     return part
+
+
+def soundtrack(voice: Path, cuts: list[float], out: Path) -> Path:
+    """Giọng đọc + tiếng vút ở chỗ chuyển cảnh (SFX=0 để tắt) + nhạc trong assets/music tự nhỏ khi có lời."""
+    inputs, graph, mixed = ["-i", voice], [], ["[0:a]"]
+    music = sorted((config.ROOT / "assets" / "music").glob("*.mp3"))
+    if music:
+        inputs += ["-stream_loop", "-1", "-i", random.choice(music)]
+        graph += ["[0:a]asplit[say][key]", "[1:a]volume=0.25[bed]",
+                  "[bed][key]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[duck]"]
+        mixed = ["[say]", "[duck]"]
+    if cuts and config.get("SFX", "1") != "0":
+        whoosh = out.with_name("whoosh.wav")
+        # Tự tổng hợp từ nhiễu nên không vướng bản quyền.
+        ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=0.35:c=pink:r=48000:a=0.5", "-af",
+               "highpass=f=400,lowpass=f=3500,afade=t=in:d=0.22:curve=exp,afade=t=out:st=0.22:d=0.13", "-ac", "2", whoosh)
+        first = 2 if music else 1
+        inputs += ["-i", whoosh]
+        graph.append(f"[{first}:a]volume=0.3,asplit={len(cuts)}" + "".join(f"[w{i}]" for i in range(len(cuts))))
+        for i, at in enumerate(cuts):
+            delay = max(0, round((at - 0.2) * 1000))
+            graph.append(f"[w{i}]adelay={delay}|{delay}[s{i}]")
+            mixed.append(f"[s{i}]")
+    if len(mixed) == 1:
+        return voice
+    graph.append(f"{''.join(mixed)}amix=inputs={len(mixed)}:duration=first:normalize=0[a]")
+    ffmpeg(*inputs, "-filter_complex", ";".join(graph), "-map", "[a]", "-ar", "48000", "-ac", "2", out)
+    return out
 
 
 def join(parts: list[Path], folder: Path) -> Path:
@@ -282,15 +312,13 @@ def join(parts: list[Path], folder: Path) -> Path:
     playlist.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
     output, joined = folder / "video.mp4", folder / "joined.mov"
     ffmpeg("-f", "concat", "-safe", "0", "-i", playlist, "-c", "copy", joined)
-    loud = "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000"
-    music = sorted((config.ROOT / "assets" / "music").glob("*.mp3"))
-    if music:
-        inputs = ["-i", joined, "-stream_loop", "-1", "-i", random.choice(music)]
-        graph = f"[1:a]volume=0.1[m];[0:a][m]amix=inputs=2:duration=first:normalize=0,{loud}[a]"
-    else:
-        inputs, graph = ["-i", joined], f"[0:a]{loud}[a]"
-    ffmpeg(*inputs, "-filter_complex", graph, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac",
-           "-b:a", "192k", "-movflags", "+faststart", output)
+    cuts, clock = [], 0.0
+    for part in parts[:-1]:
+        clock += duration_of(part)
+        cuts.append(clock)
+    mix = soundtrack(joined, cuts, folder / "mix.wav")
+    ffmpeg("-i", joined, "-i", mix, "-map", "0:v", "-map", "1:a", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000",
+           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output)
     for leftover in folder.iterdir():
         if leftover != output and leftover.suffix != ".svg" and leftover.name != "thumbnail.jpg" and not re.fullmatch(r"art-\d+\.png", leftover.name):
             leftover.unlink()

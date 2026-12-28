@@ -97,6 +97,8 @@ Thư mục cần ảnh hoặc video của bạn và `notes.txt` ghi những đi�
 ### Review phim, anime, manga
 
 **Không muốn gõ lệnh?** Chạy `python -m studio web`, mở http://127.0.0.1:8765, chọn file `.cbz`, `.zip` hoặc `.pdf`, nhập tên truyện và bấm **Tạo video**. Trang hiện tiến độ, xong thì video nằm ngay bên dưới để bạn duyệt.
+
+**Âm thanh:** video tự có tiếng vút khi chuyển cảnh (`SFX=0` để tắt). Bỏ file `.mp3` bạn được phép dùng vào `assets/music` để có nhạc nền, nhạc tự nhỏ lại khi có lời đọc.
 ```bash
 python -m studio make "Sousou no Frieren" --style recap                        # ảnh từ AniList
 python -m studio make "Tên truyện" --style recap --kind manga --media thu-muc   # trang truyện của bạn
