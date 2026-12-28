@@ -1,11 +1,12 @@
 import argparse
 import sys
 
-from . import config, pipeline, publish, web, youtube_auth
+from . import config, llm, pipeline, publish, web, youtube_auth
 
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     config.load_env()
     parser = argparse.ArgumentParser(prog="studio")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -14,6 +15,7 @@ def main() -> None:
     make.add_argument("--script", default="", help="dùng kịch bản JSON tự viết")
     sub.add_parser("prompt", help="in lời nhắc để dán vào AI bản web").add_argument("topic", nargs="?", default="")
     sub.add_parser("list")
+    sub.add_parser("check", help="thử các nguồn AI (tốn một ít hạn mức)")
     sub.add_parser("web", help="trang duyệt video")
     for name in ("approve", "reject"):
         sub.add_parser(name).add_argument("id")
@@ -27,6 +29,9 @@ def main() -> None:
         print(meta["id"], meta["status"], meta["title"], "\n", pipeline.folder() / meta["id"] / "video.mp4")
     elif args.command == "prompt":
         print(pipeline.prompt(args.topic))
+    elif args.command == "check":
+        for name, status in llm.check():
+            print(f"{name:12} {status}")
     elif args.command == "list":
         for m in pipeline.videos():
             print(m["id"], m["status"], ",".join(m["posted"]) or "-", m["title"])

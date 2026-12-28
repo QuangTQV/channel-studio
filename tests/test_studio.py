@@ -111,3 +111,19 @@ def test_cli_provider_reads_reply_and_skips_when_missing(monkeypatch):
     echo = "import sys; open('reply.txt','w',encoding='utf-8').write('ok')"
     assert llm._run_cli("x", ["-c", echo], "Xin chào", "reply.txt") == "ok"
     assert "Sản phẩm" in pipeline.prompt("chủ đề")
+
+
+def test_services_and_custom_command(monkeypatch):
+    import sys
+
+    from studio import llm
+
+    calls = []
+    monkeypatch.setattr(llm, "_openai_compatible", lambda *a: calls.append(a) or "ok")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    assert llm.PROVIDERS["groq"]("s", "u") is None
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.setenv("GROQ_MODEL", "m")
+    assert llm.PROVIDERS["groq"]("s", "u") == "ok" and calls[0][:3] == (llm.SERVICES["groq"], "m", "k")
+    monkeypatch.setenv("AI_COMMAND", f'"{sys.executable}" -c print(1)')
+    assert llm._command("s", "u").strip() == "1"

@@ -3,6 +3,7 @@ SDK của nhà cung cấp chỉ được import trong file này."""
 
 import logging
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -35,20 +36,45 @@ def _anthropic(system: str, user: str) -> str | None:
     return "".join(b.text for b in response.content if b.type == "text")
 
 
-def _local(system: str, user: str) -> str | None:
-    base, model = config.get("LOCAL_BASE_URL"), config.get("LOCAL_MODEL")
-    if not base or not model:
-        return None
-    key = config.get("LOCAL_API_KEY")
+def _openai_compatible(base: str, model: str, key: str, system: str, user: str) -> str:
     response = httpx.post(
         f"{base.rstrip('/')}/chat/completions",
         headers={"Authorization": f"Bearer {key}"} if key else {},
         json={"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
-        timeout=120,
+        timeout=180,
     )
     response.raise_for_status()
     text = response.json()["choices"][0]["message"]["content"]
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+
+
+def _local(system: str, user: str) -> str | None:
+    base, model = config.get("LOCAL_BASE_URL"), config.get("LOCAL_MODEL")
+    if not base or not model:
+        return None
+    return _openai_compatible(base, model, config.get("LOCAL_API_KEY"), system, user)
+
+
+# Dịch vụ có API kiểu OpenAI: chỉ cần <TÊN>_API_KEY và <TÊN>_MODEL.
+SERVICES = {
+    "openai": "https://api.openai.com/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "groq": "https://api.groq.com/openai/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+    "mistral": "https://api.mistral.ai/v1",
+    "deepseek": "https://api.deepseek.com/v1",
+    "xai": "https://api.x.ai/v1",
+}
+
+
+def _service(name: str):
+    def call(system: str, user: str) -> str | None:
+        key, model = config.get(f"{name.upper()}_API_KEY"), config.get(f"{name.upper()}_MODEL")
+        if not key or not model:
+            return None
+        return _openai_compatible(SERVICES[name], model, key, system, user)
+
+    return call
 
 
 BUNDLED = {"claude": "anthropic.claude-code-*/resources/native-binary/claude*",
@@ -91,7 +117,33 @@ def _claude_cli(system: str, user: str) -> str | None:
     return _run_cli("claude", ["-p"], f"{system}\n\n{user}")
 
 
-PROVIDERS = {"anthropic": _anthropic, "local": _local, "codex": _codex, "claude_cli": _claude_cli}
+def _gemini_cli(system: str, user: str) -> str | None:
+    return _run_cli("gemini", [], f"{system}\n\n{user}")
+
+
+def _command(system: str, user: str) -> str | None:
+    """CLI bất kỳ đọc lời nhắc từ stdin và in câu trả lời: AI_COMMAND=qwen -p"""
+    parts = shlex.split(config.get("AI_COMMAND"), posix=False)
+    if not parts:
+        return None
+    return _run_cli(parts[0].strip('"'), [p.strip('"') for p in parts[1:]], f"{system}\n\n{user}")
+
+
+PROVIDERS = {"anthropic": _anthropic, "local": _local, "codex": _codex, "claude_cli": _claude_cli,
+             "gemini_cli": _gemini_cli, "command": _command, **{name: _service(name) for name in SERVICES}}
+
+
+def check() -> list[tuple[str, str]]:
+    """Gọi thử từng nguồn AI đã cấu hình hoặc đã cài."""
+    results = []
+    for name, provider in PROVIDERS.items():
+        try:
+            text = provider("Bạn trả lời thật ngắn.", "Trả lời đúng một chữ: ok")
+            status = "chạy được" if text and text.strip() else "chưa cấu hình hoặc không dùng được"
+        except Exception as error:
+            status = f"lỗi {type(error).__name__}"
+        results.append((name, status))
+    return results
 
 
 def complete(system: str, user: str) -> tuple[str, str] | None:
