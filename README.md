@@ -181,7 +181,7 @@ Rồi đặt `TTS_CHAIN=edge,piper` và `PIPER_MODEL=data/voices/vi_VN-vais1000-
 | --- | --- |
 | `PEXELS_API_KEY` | Cảnh quay thật cho video ngắn (nên có) |
 | `assets/*.jpg`, `*.png` | Ảnh nền riêng khi không có cảnh quay |
-| `assets/music/*.mp3` | Nhạc nền cho `short`, `explainer`, `review`; chỉ dùng nhạc bạn có quyền |
+| `assets/music/*.mp3` | Nhạc nền cho mọi kiểu video, tự nhỏ khi có lời; chỉ dùng nhạc bạn có quyền |
 
 ## Tự vận hành
 
