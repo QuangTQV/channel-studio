@@ -37,28 +37,57 @@ def wrap(draw, text: str, face, width: int) -> list[str]:
     return lines
 
 
-def stock_photo(query: str, path: Path) -> bool:
-    """Ảnh miễn phí từ Pexels theo từ khóa (cần PEXELS_API_KEY)."""
+def _download(url: str, path: Path) -> None:
+    response = httpx.get(url, timeout=120, follow_redirects=True, headers={"User-Agent": "channel-studio"})
+    path.write_bytes(response.raise_for_status().content)
+
+
+def stock_video(query: str, path: Path) -> bool:
+    """Đoạn quay dọc từ Pexels (cần PEXELS_API_KEY)."""
     key = config.get("PEXELS_API_KEY")
     if not key or not query:
         return False
     try:
-        found = httpx.get("https://api.pexels.com/v1/search", headers={"Authorization": key}, timeout=30,
+        found = httpx.get("https://api.pexels.com/videos/search", headers={"Authorization": key}, timeout=30,
                           params={"query": query, "orientation": "portrait", "per_page": 8}).raise_for_status().json()
-        picture = random.choice(found["photos"])["src"]["large2x"]
-        path.write_bytes(httpx.get(picture, timeout=60, follow_redirects=True).raise_for_status().content)
+        files = random.choice(found["videos"])["video_files"]
+        usable = [f for f in files if f.get("file_type") == "video/mp4" and (f.get("height") or 0) >= 1280]
+        _download(min(usable, key=lambda f: f["height"])["link"], path)
         return True
-    except (httpx.HTTPError, KeyError, IndexError, ValueError):
-        return False  # thiếu ảnh không được làm hỏng video
+    except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+        return False  # thiếu cảnh quay không được làm hỏng video
 
 
-def background(query: str, scratch: Path) -> Image.Image:
-    """Ưu tiên ảnh Pexels, rồi ảnh của bạn trong assets/ (phải có quyền dùng), cuối cùng là nền màu."""
+EMOJI_FONTS = (("C:/Windows/Fonts/seguiemj.ttf", 440), ("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf", 109),
+               ("/System/Library/Fonts/Apple Color Emoji.ttc", 160))
+
+
+def emoji_layer(emoji: str, path: Path) -> bool:
+    """Biểu tượng lớn trên đĩa tròn, làm minh họa khi không có cảnh quay."""
+    found = next(((f, size) for f, size in EMOJI_FONTS if os.path.exists(f)), None)
+    if not found or not emoji:
+        return False
+    tile = Image.new("RGBA", (700, 700))
+    draw = ImageDraw.Draw(tile)
+    face = ImageFont.truetype(*found)
+    draw.text((350, 350), emoji, font=face, anchor="mm", embedded_color=True)
+    box = tile.getbbox()
+    if not box:
+        return False
+    icon = ImageOps.contain(tile.crop(box), (440, 440))
+    image = Image.new("RGBA", SIZE)
+    ImageDraw.Draw(image).ellipse((200, 520, 880, 1200), fill=(255, 255, 255, 235))
+    image.alpha_composite(icon, ((SIZE[0] - icon.width) // 2, 860 - icon.height // 2))
+    image.save(path)
+    return True
+
+
+def background() -> Image.Image:
+    """Ảnh của bạn trong assets/ (phải có quyền dùng), không có thì nền màu."""
     images = [p for p in (config.ROOT / "assets").glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png")]
-    source = scratch if stock_photo(query, scratch) else random.choice(images) if images else None
-    if source:
-        picture = ImageOps.fit(Image.open(source).convert("RGB"), SIZE)
-        return Image.blend(picture, Image.new("RGB", SIZE), 0.4)
+    if images:
+        picture = ImageOps.fit(Image.open(random.choice(images)).convert("RGB"), SIZE)
+        return Image.blend(picture, Image.new("RGB", SIZE), 0.35)
     top, bottom = random.choice([((24, 32, 72), (90, 40, 110)), ((8, 60, 70), (20, 110, 90)), ((70, 24, 40), (150, 70, 40))])
     mask = Image.linear_gradient("L").resize(SIZE)
     return Image.composite(Image.new("RGB", SIZE, bottom), Image.new("RGB", SIZE, top), mask)
@@ -119,25 +148,38 @@ def duration_of(path: Path) -> float:
 
 
 def scene_clip(scene: dict, folder: Path, i: int, voice, note: str) -> Path:
-    base, audio, part = folder / f"{i}.png", folder / f"{i}.mp3", folder / f"{i}.mp4"
-    background(scene.get("image", ""), folder / f"{i}.photo").save(base)
+    base, audio, part = folder / f"{i}.png", folder / f"{i}.mp3", folder / f"{i}.mov"
+    footage = folder / f"{i}.footage"
+    moving = stock_video(scene.get("image", ""), footage)
+    if not moving:
+        background().save(base)
     voice(scene["voice"], audio)
     length = duration_of(audio) + 0.25
     layers = [(folder / f"{i}-title.png", 0, length)]
-    text_layer(scene["text"], layers[0][0], 92, 620)
+    text_layer(scene["text"], layers[0][0], 72, 330)
+    icon = folder / f"{i}-icon.png"
+    if not moving and emoji_layer(scene.get("emoji", ""), icon):
+        layers.insert(0, (icon, 0, length))
     for n, (chunk, start, end) in enumerate(captions(scene["voice"], length)):
         layers.append((folder / f"{i}-cap{n}.png", start, end))
         text_layer(chunk, layers[-1][0], 62, 1350, "#ffe14d")
     if note:
         layers.append((folder / f"{i}-note.png", 0, length))
         text_layer(note, layers[-1][0], 40, 1600)
-    inputs = ["-loop", "1", "-framerate", "30", "-i", base, "-i", audio]
-    graph = ["[0:v]zoompan=z='min(1+0.0005*on,1.15)':d=1:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':s=1080x1920:fps=30[v0]"]
+    if moving:
+        inputs = ["-stream_loop", "-1", "-i", footage, "-i", audio]
+        graph = ["[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,eq=brightness=-0.08[v0]"]
+    else:
+        inputs = ["-loop", "1", "-framerate", "30", "-i", base, "-i", audio]
+        zoom = "min(1+0.0007*on,1.2)" if i % 2 == 0 else "max(1.18-0.0007*on,1)"  # xen kẽ phóng vào, thu ra
+        graph = [f"[0:v]scale=2160:3840,zoompan=z='{zoom}':d=1:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':s=1080x1920:fps=30[v0]"]
     for n, (layer, start, end) in enumerate(layers):
         inputs += ["-i", layer]
-        graph.append(f"[v{n}][{n + 2}:v]overlay=enable='between(t,{start},{end})'[v{n + 1}]")
+        # Biểu tượng trượt lên lúc vào cảnh rồi nhấp nhô nhẹ.
+        motion = ":y='160*max(0,1-t/0.35)+16*sin(2.5*t)':eval=frame" if layer == icon else ""
+        graph.append(f"[v{n}][{n + 2}:v]overlay=enable='between(t,{start},{end})'{motion}[v{n + 1}]")
     ffmpeg(*inputs, "-filter_complex", ";".join(graph), "-map", f"[v{len(layers)}]", "-map", "1:a", "-af", "apad",
-           "-t", f"{length:.3f}", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", part)
+           "-t", f"{length:.3f}", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", part)
     return part
 
 
@@ -146,15 +188,17 @@ def render(scenes: list[dict], folder: Path, voice=speak, note: str = "") -> Pat
     parts = [scene_clip(s, folder, i, voice, note if i == len(scenes) - 1 else "") for i, s in enumerate(scenes)]
     playlist = folder / "parts.txt"
     playlist.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
-    output, joined = folder / "video.mp4", folder / "joined.mp4"
-    ffmpeg("-f", "concat", "-safe", "0", "-i", playlist, "-c", "copy", "-movflags", "+faststart", joined)
+    output, joined = folder / "video.mp4", folder / "joined.mov"
+    ffmpeg("-f", "concat", "-safe", "0", "-i", playlist, "-c", "copy", joined)
+    loud = "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000"
     music = sorted((config.ROOT / "assets" / "music").glob("*.mp3"))
     if music:
-        ffmpeg("-i", joined, "-stream_loop", "-1", "-i", random.choice(music), "-filter_complex",
-               "[1:a]volume=0.1[m];[0:a][m]amix=inputs=2:duration=first:normalize=0[a]", "-map", "0:v", "-map", "[a]",
-               "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", output)
+        inputs = ["-i", joined, "-stream_loop", "-1", "-i", random.choice(music)]
+        graph = f"[1:a]volume=0.1[m];[0:a][m]amix=inputs=2:duration=first:normalize=0,{loud}[a]"
     else:
-        joined.replace(output)
+        inputs, graph = ["-i", joined], f"[0:a]{loud}[a]"
+    ffmpeg(*inputs, "-filter_complex", graph, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac",
+           "-b:a", "192k", "-movflags", "+faststart", output)
     for leftover in folder.iterdir():
         if leftover != output:
             leftover.unlink()

@@ -13,6 +13,7 @@ def isolated(monkeypatch, tmp_path):
         for key in keys:
             monkeypatch.delenv(key, raising=False)
     monkeypatch.delenv("AUTO_APPROVE", raising=False)
+    monkeypatch.delenv("PEXELS_API_KEY", raising=False)
 
 
 def tone(text, path):
@@ -127,3 +128,13 @@ def test_services_and_custom_command(monkeypatch):
     assert llm.PROVIDERS["groq"]("s", "u") == "ok" and calls[0][:3] == (llm.SERVICES["groq"], "m", "k")
     monkeypatch.setenv("AI_COMMAND", f'"{sys.executable}" -c print(1)')
     assert llm._command("s", "u").strip() == "1"
+
+
+def test_stock_footage_is_used_as_background(monkeypatch, tmp_path):
+    def fake(query, path):
+        video.ffmpeg("-f", "lavfi", "-i", "testsrc=duration=1:size=720x1280", "-f", "mp4", path)
+        return True
+
+    monkeypatch.setattr(video, "stock_video", fake)
+    meta = make(tmp_path)
+    assert (pipeline.folder() / meta["id"] / "video.mp4").stat().st_size > 1000

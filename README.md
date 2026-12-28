@@ -47,7 +47,7 @@ Gói miễn phí và hạn mức do từng dịch vụ quy định. `python -m s
 Dự án không tự động hóa trang web chat: điều khoản của các dịch vụ không cho phép và tài khoản có thể bị khóa.
 
 ## Làm video hay hơn và có doanh thu
-- `PEXELS_API_KEY`: ảnh minh họa theo từng cảnh. Không có thì dùng ảnh trong `assets/`.
+- `PEXELS_API_KEY` (nên có): cảnh quay thật theo từng đoạn. Không có thì hiện biểu tượng minh họa trên nền màu hoặc ảnh trong `assets/`.
 - `assets/music/*.mp3`: nhạc nền (chỉ dùng nhạc bạn có quyền dùng).
 - `products.csv` (mẫu: `products.example.csv`): AI gợi ý sản phẩm khi liên quan, gắn link tiếp thị và ghi rõ trong video lẫn mô tả.
 - Lượt xem YouTube được lấy về mỗi lần `run`, AI dựa vào đó chọn góc nhìn tiếp theo.
