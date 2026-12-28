@@ -1,7 +1,7 @@
 import argparse
 import sys
 
-from . import config, pipeline, publish, youtube_auth
+from . import config, pipeline, publish, web, youtube_auth
 
 
 def main() -> None:
@@ -13,6 +13,7 @@ def main() -> None:
     make.add_argument("topic", nargs="?", default="")
     make.add_argument("--script", default="", help="dùng kịch bản JSON tự viết")
     sub.add_parser("list")
+    sub.add_parser("web", help="trang duyệt video")
     for name in ("approve", "reject"):
         sub.add_parser(name).add_argument("id")
     sub.add_parser("publish", help="đăng video đã duyệt")
@@ -28,11 +29,17 @@ def main() -> None:
             print(m["id"], m["status"], ",".join(m["posted"]) or "-", m["title"])
     elif args.command in ("approve", "reject"):
         pipeline.set_status(args.id, "approved" if args.command == "approve" else "rejected")
+    elif args.command == "web":
+        web.serve()
     elif args.command == "auth-youtube":
         youtube_auth.run()
     else:
         failed = False
         if args.command == "run":
+            try:
+                pipeline.update_views()
+            except Exception as error:  # thiếu lượt xem không chặn việc đăng
+                print("Không lấy được lượt xem:", type(error).__name__)
             waiting = sum(m["status"] == "review" for m in pipeline.videos())
             # Chưa duyệt kịp thì không làm thêm, tránh tốn tiền AI cho video tồn đọng.
             for _ in range(max(0, int(config.get("PER_RUN", "1")) - waiting)):

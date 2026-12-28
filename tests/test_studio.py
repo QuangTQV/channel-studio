@@ -60,3 +60,41 @@ def test_facebook_upload_flow(monkeypatch, tmp_path):
     client = httpx.Client(transport=httpx.MockTransport(handler))
     assert publish.facebook(client, clip, "t", "c") == "v1"
     assert seen == ["graph.facebook.com", "rupload.facebook.com", "graph.facebook.com"]
+
+
+def test_captions_cover_whole_scene():
+    parts = video.captions("một hai ba bốn năm sáu bảy", 7.0)
+    assert [p[0] for p in parts] == ["một hai ba bốn năm", "sáu bảy"]
+    assert parts[0][1] == 0 and parts[-1][2] == 7.0
+
+
+def test_product_link_is_disclosed(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline, "products", lambda: {"Sổ": "https://x.test/so"})
+    monkeypatch.delenv("AFFILIATE_LINK", raising=False)
+    source = tmp_path / "s.json"
+    source.write_text(SCRIPT[:-1] + ', "product": "Sổ"}', encoding="utf-8")
+    meta = pipeline.make(script_file=str(source), voice=tone)
+    assert pipeline.caption(meta).startswith("Link tiếp thị liên kết")
+    assert meta["link"] == "https://x.test/so"
+
+
+def test_review_page_needs_token_and_local_host():
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from studio import web
+
+    meta = {"id": "a1", "status": "review", "title": "<b>", "scenes": [], "posted": {}, "description": "", "hashtags": []}
+    (pipeline.folder() / "a1").mkdir()
+    pipeline.save(meta)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/"
+    try:
+        assert "&lt;b&gt;" in httpx.get(url).text
+        assert httpx.get(url, headers={"Host": "evil.test"}).status_code == 403
+        assert httpx.post(url, data={"id": "a1", "status": "approved", "token": "x"}).status_code == 403
+        assert httpx.post(url, data={"id": "a1", "status": "approved", "token": web.TOKEN}).status_code == 303
+        assert pipeline.videos()[0]["status"] == "approved"
+    finally:
+        server.shutdown()

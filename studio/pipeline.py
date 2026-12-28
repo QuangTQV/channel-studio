@@ -1,5 +1,6 @@
 """Tạo -> chờ duyệt -> đăng. Trạng thái mỗi video nằm trong data/videos/<id>/meta.json."""
 
+import csv
 import json
 import shutil
 from datetime import datetime
@@ -33,21 +34,37 @@ def next_topic() -> str:
     return next((t.strip() for t in lines if t.strip() and t.strip() not in used), "")
 
 
+def products() -> dict[str, str]:
+    """products.csv: name,link. Link tiếp thị của bạn."""
+    path = config.ROOT / "products.csv"
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        return {r["name"].strip(): r["link"].strip() for r in csv.DictReader(handle)
+                if (r.get("name") or "").strip() and (r.get("link") or "").strip().startswith("http")}
+
+
+def best_titles(limit: int = 5) -> list[str]:
+    seen = [m for m in videos() if m.get("views")]
+    return [m["title"] for m in sorted(seen, key=lambda m: -m["views"])[:limit]]
+
+
 def make(topic: str = "", script_file: str = "", voice=video.speak) -> dict:
     topic = topic or next_topic()
     if script_file:
         data = script.parse(Path(script_file).read_text(encoding="utf-8-sig"))
     else:
-        data = script.write(topic, [m["title"] for m in videos()])
+        data = script.write(topic, [m["title"] for m in videos()], best_titles(), list(products()))
+    link = products().get(data.get("product", "")) or config.get("AFFILIATE_LINK")
     ident = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     target = folder() / ident
     target.mkdir()
     try:
-        video.render(data["scenes"], target, voice)
+        video.render(data["scenes"], target, voice, "Mô tả có link tiếp thị liên kết" if link else "")
     except BaseException:
         shutil.rmtree(target, ignore_errors=True)
         raise
-    meta = {"id": ident, "topic": topic, **data, "posted": {}, "errors": {},
+    meta = {"id": ident, "topic": topic, **data, "link": link, "posted": {}, "errors": {},
             "status": "approved" if config.get("AUTO_APPROVE") == "1" else "review"}
     save(meta)
     return meta
@@ -62,11 +79,26 @@ def set_status(ident: str, status: str) -> None:
 
 
 def caption(meta: dict) -> str:
-    parts = [meta["description"], " ".join(f"#{h}" for h in meta["hashtags"])]
-    link = config.get("AFFILIATE_LINK")
-    if link:
-        parts.append(f"Link tiếp thị liên kết (mình có thể nhận hoa hồng): {link}")
+    parts = []
+    if meta.get("link"):
+        # Đặt đầu mô tả để người xem thấy được thông báo tiếp thị.
+        parts.append(f"Link tiếp thị liên kết (mình có thể nhận hoa hồng): {meta['link']}")
+    parts += [meta["description"], " ".join(f"#{h}" for h in meta["hashtags"])]
     return "\n\n".join(p for p in parts if p)
+
+
+def update_views() -> int:
+    """Lấy lượt xem YouTube để lần sau AI ưu tiên góc nhìn hiệu quả."""
+    posted = {m["posted"]["youtube"]: m for m in videos() if "youtube" in m["posted"]}
+    if not posted or "youtube" not in publish.configured():
+        return 0
+    with httpx.Client(timeout=30) as http:
+        counts = publish.youtube_views(http, list(posted))
+    for ident, views in counts.items():
+        meta = posted[ident]
+        meta["views"] = views
+        save(meta)
+    return len(counts)
 
 
 def publish_approved() -> list[str]:

@@ -16,10 +16,24 @@ def _ok(response: httpx.Response) -> httpx.Response:
     return response
 
 
-def youtube(http: httpx.Client, video: Path, title: str, caption: str) -> str:
-    token = _ok(http.post(GOOGLE_TOKEN, data={
+def _google_token(http: httpx.Client) -> str:
+    return _ok(http.post(GOOGLE_TOKEN, data={
         "client_id": config.get("YOUTUBE_CLIENT_ID"), "client_secret": config.get("YOUTUBE_CLIENT_SECRET"),
         "refresh_token": config.get("YOUTUBE_REFRESH_TOKEN"), "grant_type": "refresh_token"})).json()["access_token"]
+
+
+def youtube_views(http: httpx.Client, ids: list[str]) -> dict[str, int]:
+    headers = {"Authorization": f"Bearer {_google_token(http)}"}
+    counts = {}
+    for i in range(0, len(ids), 50):
+        items = _ok(http.get("https://www.googleapis.com/youtube/v3/videos", headers=headers,
+                             params={"part": "statistics", "id": ",".join(ids[i:i + 50])})).json()["items"]
+        counts.update({v["id"]: int(v["statistics"].get("viewCount", 0)) for v in items})
+    return counts
+
+
+def youtube(http: httpx.Client, video: Path, title: str, caption: str) -> str:
+    token = _google_token(http)
     start = _ok(http.post(
         "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
         headers={"Authorization": f"Bearer {token}", "X-Upload-Content-Type": "video/mp4"},

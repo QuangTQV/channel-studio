@@ -29,7 +29,7 @@ def run() -> None:
     redirect = f"http://127.0.0.1:{server.server_port}"
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
         "client_id": config.get("YOUTUBE_CLIENT_ID"), "redirect_uri": redirect, "response_type": "code", "state": state,
-        "scope": "https://www.googleapis.com/auth/youtube.upload", "access_type": "offline", "prompt": "consent"})
+        "scope": "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly", "access_type": "offline", "prompt": "consent"})
     print("Mở trình duyệt để cấp quyền:\n", url)
     webbrowser.open(url)
     while "code" not in result:

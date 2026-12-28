@@ -10,16 +10,25 @@ cp .env.example .env                            # điền NICHE và khóa AI
 .venv/Scripts/python -m studio make --script sample-script.json   # thử không cần khóa AI
 ```
 
+Windows: `./setup.ps1` làm các bước trên; `./setup.ps1 -Schedule` đặt lịch 8h hằng ngày.
+
 ## Dùng
 | Lệnh | Việc |
 | --- | --- |
 | `python -m studio make "chủ đề"` | Tạo một video |
 | `python -m studio list` | Xem danh sách; video nằm trong `data/videos/<id>/video.mp4` |
 | `python -m studio approve <id>` / `reject <id>` | Duyệt hoặc bỏ |
+| `python -m studio web` | Xem và duyệt video trên trình duyệt, sao chép mô tả để đăng TikTok |
 | `python -m studio publish` | Đăng video đã duyệt |
 | `python -m studio run` | Tạo `PER_RUN` video và đăng video đã duyệt |
 
-`topics.txt`: mỗi dòng một chủ đề, dùng lần lượt. Ảnh nền riêng đặt trong `assets/`.
+`topics.txt`: mỗi dòng một chủ đề, dùng lần lượt.
+
+## Làm video hay hơn và có doanh thu
+- `PEXELS_API_KEY`: ảnh minh họa theo từng cảnh. Không có thì dùng ảnh trong `assets/`.
+- `assets/music/*.mp3`: nhạc nền (chỉ dùng nhạc bạn có quyền dùng).
+- `products.csv` (mẫu: `products.example.csv`): AI gợi ý sản phẩm khi liên quan, gắn link tiếp thị và ghi rõ trong video lẫn mô tả.
+- Lượt xem YouTube được lấy về mỗi lần `run`, AI dựa vào đó chọn góc nhìn tiếp theo.
 
 Chạy mỗi ngày trên Windows:
 ```powershell
