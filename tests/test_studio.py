@@ -14,6 +14,7 @@ def isolated(monkeypatch, tmp_path):
             monkeypatch.delenv(key, raising=False)
     monkeypatch.delenv("AUTO_APPROVE", raising=False)
     monkeypatch.delenv("PEXELS_API_KEY", raising=False)
+    monkeypatch.delenv("AGNES_API_KEY", raising=False)
 
 
 def tone(text, path):
@@ -131,10 +132,84 @@ def test_services_and_custom_command(monkeypatch):
 
 
 def test_stock_footage_is_used_as_background(monkeypatch, tmp_path):
-    def fake(query, path):
+    def fake(query, path, length):
         video.ffmpeg("-f", "lavfi", "-i", "testsrc=duration=1:size=720x1280", "-f", "mp4", path)
         return True
 
     monkeypatch.setattr(video, "stock_video", fake)
     meta = make(tmp_path)
     assert (pipeline.folder() / meta["id"] / "video.mp4").stat().st_size > 1000
+
+
+def test_explainer_layers_are_sanitised_and_rendered(monkeypatch):
+    import json
+
+    from studio import explainer, llm
+
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><g id="bg"><rect width="1920" height="1080"/>'
+           '<image href="C:/secret.png"/></g><g id="front"><circle cx="900" cy="500" r="200" fill="red"/></g></svg>')
+    assert "secret" not in explainer.split_layers(svg)["bg"]
+    plan = json.dumps({"title": "T", "scenes": [{"heading": "A", "voice": "một hai", "visual": "x"}]})
+    monkeypatch.setattr(llm, "complete", lambda system, user: (plan if system == explainer.SCRIPT else svg, "fake"))
+    def broken(text, path):
+        raise ConnectionError
+
+    with pytest.raises(ConnectionError):
+        explainer.make("chủ đề", voice=broken)
+    plan, svg = "hỏng", "hỏng"  # lần hai phải dùng lại kịch bản và tranh đã lưu
+    meta = explainer.make("chủ đề", voice=tone)
+    assert (pipeline.folder() / meta["id"] / "video.mp4").stat().st_size > 1000
+    assert (pipeline.folder() / meta["id"] / "thumbnail.jpg").exists()
+
+
+def test_review_uses_own_media_and_requires_notes(monkeypatch, tmp_path):
+    from PIL import Image
+
+    from studio import llm, review
+
+    media = tmp_path / "sp"
+    media.mkdir()
+    Image.new("RGB", (800, 600), "red").save(media / "a.jpg")
+    with pytest.raises(RuntimeError):
+        review.make("Đèn bàn", str(media), voice=tone)
+    (media / "notes.txt").write_text("Đèn LED, pin sạc", encoding="utf-8")
+    monkeypatch.setattr(llm, "complete", lambda s, u: (SCRIPT, "fake"))
+    meta = review.make("Đèn bàn", str(media), voice=tone)
+    assert (pipeline.folder() / meta["id"] / "video.mp4").stat().st_size > 1000
+    assert meta["status"] == "review"
+
+
+def test_ai_image_is_downloaded_and_resized(monkeypatch, tmp_path):
+    import base64
+    import io
+
+    from PIL import Image
+
+    from studio import images
+
+    monkeypatch.setenv("AGNES_API_KEY", "k")
+    buffer = io.BytesIO()
+    Image.new("RGB", (640, 640)).save(buffer, "PNG")
+    reply = {"data": [{"b64_json": base64.b64encode(buffer.getvalue()).decode()}]}
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=reply)))
+    images.generate("x", tmp_path / "a.png", client=client)
+    assert Image.open(tmp_path / "a.png").size == (1920, 1080)
+
+
+def test_subtitles_follow_word_timings(tmp_path):
+    audio = tmp_path / "a.mp3"
+    (tmp_path / "a.words.json").write_text('[["một",0.1,0.4],["hai",0.5,0.9],["ba",2.0,2.4]]', encoding="utf-8")
+    assert video.subtitles("x", audio, 3.0, 2) == [("một hai", 0.0, 2.0), ("ba", 2.0, 3.0)]
+    assert video.subtitles("một hai", tmp_path / "b.mp3", 2.0, 5) == [("một hai", 0.0, 2.0)]
+
+
+def test_long_explainer_scene_with_close_up(tmp_path):
+    from studio import explainer
+
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><rect width="1920" height="1080"/></svg>'
+
+    def long_tone(text, path):
+        video.ffmpeg("-f", "lavfi", "-i", "sine=duration=8", path)
+
+    part = explainer.clip({"heading": "A", "voice": "một hai ba"}, {"bg": svg, "front": svg}, tmp_path, 0, long_tone)
+    assert video.duration_of(part) > 8

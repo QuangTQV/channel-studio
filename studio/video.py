@@ -1,6 +1,7 @@
 """Dựng video dọc 1080x1920: mỗi cảnh một khung chữ kèm giọng đọc."""
 
 import asyncio
+import json
 import os
 import random
 import re
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import httpx
 import imageio_ffmpeg
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from . import config
 
@@ -42,19 +43,33 @@ def _download(url: str, path: Path) -> None:
     path.write_bytes(response.raise_for_status().content)
 
 
-def stock_video(query: str, path: Path) -> bool:
-    """Đoạn quay dọc từ Pexels (cần PEXELS_API_KEY)."""
+def stock_video(query: str, path: Path, length: float = 4, every: float = 4) -> bool:
+    """Ghép vài đoạn quay dọc từ Pexels, mỗi đoạn vài giây (cần PEXELS_API_KEY)."""
     key = config.get("PEXELS_API_KEY")
     if not key or not query:
         return False
     try:
         found = httpx.get("https://api.pexels.com/videos/search", headers={"Authorization": key}, timeout=30,
                           params={"query": query, "orientation": "portrait", "per_page": 8}).raise_for_status().json()
-        files = random.choice(found["videos"])["video_files"]
-        usable = [f for f in files if f.get("file_type") == "video/mp4" and (f.get("height") or 0) >= 1280]
-        _download(min(usable, key=lambda f: f["height"])["link"], path)
+        wanted = max(1, round(length / every))
+        pieces = []
+        for n, item in enumerate(random.sample(found["videos"], min(wanted, len(found["videos"])))):
+            usable = [f for f in item["video_files"] if f.get("file_type") == "video/mp4" and (f.get("height") or 0) >= 1280]
+            if not usable:
+                continue
+            raw, piece = path.with_name(f"{path.stem}-raw{n}.mp4"), path.with_name(f"{path.stem}-cut{n}.mp4")
+            _download(min(usable, key=lambda f: f["height"])["link"], raw)
+            ffmpeg("-i", raw, "-t", every, "-an", "-vf",
+                   "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30",
+                   "-c:v", "libx264", "-pix_fmt", "yuv420p", piece)
+            pieces.append(piece)
+        if not pieces:
+            return False
+        playlist = path.with_name(f"{path.stem}-cuts.txt")
+        playlist.write_text("".join(f"file '{p.name}'\n" for p in pieces), encoding="utf-8")
+        ffmpeg("-f", "concat", "-safe", "0", "-i", playlist, "-c", "copy", "-f", "mp4", path)
         return True
-    except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
+    except (httpx.HTTPError, subprocess.CalledProcessError, KeyError, IndexError, ValueError, TypeError):
         return False  # thiếu cảnh quay không được làm hỏng video
 
 
@@ -93,16 +108,16 @@ def background() -> Image.Image:
     return Image.composite(Image.new("RGB", SIZE, bottom), Image.new("RGB", SIZE, top), mask)
 
 
-def text_layer(text: str, path: Path, size: int, center: int, color: str = "white") -> None:
+def text_layer(text: str, path: Path, size: int, center: int, color: str = "white", canvas=SIZE) -> None:
     """Một lớp chữ nền trong suốt, căn giữa quanh độ cao `center`."""
-    image = Image.new("RGBA", SIZE)
+    image = Image.new("RGBA", canvas)
     draw = ImageDraw.Draw(image)
     face = font(size)
-    lines = wrap(draw, text, face, SIZE[0] - 160)
+    lines = wrap(draw, text, face, canvas[0] - 160)
     step = size * 1.4
     y = center - len(lines) * step / 2
     for line in lines:
-        draw.text((SIZE[0] / 2, y), line, font=face, fill=color, anchor="ma", stroke_width=5, stroke_fill="black")
+        draw.text((canvas[0] / 2, y), line, font=face, fill=color, anchor="ma", stroke_width=5, stroke_fill="black")
         y += step
     image.save(path)
 
@@ -120,17 +135,42 @@ def captions(voice: str, duration: float, words: int = 5) -> list[tuple[str, flo
     return out
 
 
-def speak(text: str, path: Path) -> None:
+async def _synthesize(text: str, path: Path) -> None:
+    """Ghi file tiếng, kèm mốc thời gian từng từ để làm phụ đề."""
     import edge_tts
 
+    words = []
+    stream = edge_tts.Communicate(text, config.get("VOICE", "vi-VN-HoaiMyNeural"), boundary="WordBoundary").stream()
+    with path.open("wb") as audio:
+        async for event in stream:
+            if event["type"] == "audio":
+                audio.write(event["data"])
+            elif event["type"] == "WordBoundary":  # đơn vị 100 nano giây
+                words.append([event["text"], event["offset"] / 1e7, (event["offset"] + event["duration"]) / 1e7])
+    path.with_suffix(".words.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
+
+
+def speak(text: str, path: Path) -> None:
     for attempt in range(7):
         try:
-            asyncio.run(edge_tts.Communicate(text, config.get("VOICE", "vi-VN-HoaiMyNeural")).save(str(path)))
+            asyncio.run(_synthesize(text, path))
             return
         except Exception:  # dịch vụ thỉnh thoảng ngắt kết nối
             if attempt == 6:
                 raise
             time.sleep(min(30, 5 * (attempt + 1)))
+
+
+def subtitles(voice: str, audio: Path, duration: float, words: int) -> list[tuple[str, float, float]]:
+    """Dùng mốc từng từ nếu có, không thì ước lượng theo số ký tự."""
+    timing = audio.with_suffix(".words.json")
+    marks = json.loads(timing.read_text(encoding="utf-8")) if timing.exists() else []
+    if not marks:
+        return captions(voice, duration, words)
+    groups = [marks[i:i + words] for i in range(0, len(marks), words)]
+    starts = [0.0] + [g[0][1] for g in groups[1:]]
+    return [(" ".join(w[0] for w in g), round(start, 3), round(end, 3))
+            for g, start, end in zip(groups, starts, starts[1:] + [duration])]
 
 
 def ffmpeg(*args) -> None:
@@ -147,20 +187,31 @@ def duration_of(path: Path) -> float:
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
-def scene_clip(scene: dict, folder: Path, i: int, voice, note: str) -> Path:
+def scene_clip(scene: dict, folder: Path, i: int, voice, note: str, media: Path | None = None) -> Path:
     base, audio, part = folder / f"{i}.png", folder / f"{i}.mp3", folder / f"{i}.mov"
     footage = folder / f"{i}.footage"
-    moving = stock_video(scene.get("image", ""), footage)
-    if not moving:
-        background().save(base)
     voice(scene["voice"], audio)
     length = duration_of(audio) + 0.25
+    if media and media.suffix.lower() in (".mp4", ".mov"):
+        footage, moving = media, True
+    elif media:
+        moving = False
+        # Đặt cả ảnh sản phẩm lên nền mờ của chính nó, không cắt mất hàng.
+        picture = ImageOps.exif_transpose(Image.open(media)).convert("RGB")
+        canvas = ImageOps.fit(picture, SIZE).filter(ImageFilter.GaussianBlur(30))
+        front = ImageOps.contain(picture, (1000, 1100))
+        canvas.paste(front, ((SIZE[0] - front.width) // 2, 860 - front.height // 2))
+        canvas.save(base)
+    else:
+        moving = stock_video(scene.get("image", ""), footage, length)
+        if not moving:
+            background().save(base)
     layers = [(folder / f"{i}-title.png", 0, length)]
     text_layer(scene["text"], layers[0][0], 72, 330)
     icon = folder / f"{i}-icon.png"
-    if not moving and emoji_layer(scene.get("emoji", ""), icon):
+    if not moving and not media and emoji_layer(scene.get("emoji", ""), icon):
         layers.insert(0, (icon, 0, length))
-    for n, (chunk, start, end) in enumerate(captions(scene["voice"], length)):
+    for n, (chunk, start, end) in enumerate(subtitles(scene["voice"], audio, length, 5)):
         layers.append((folder / f"{i}-cap{n}.png", start, end))
         text_layer(chunk, layers[-1][0], 62, 1350, "#ffe14d")
     if note:
@@ -183,9 +234,8 @@ def scene_clip(scene: dict, folder: Path, i: int, voice, note: str) -> Path:
     return part
 
 
-def render(scenes: list[dict], folder: Path, voice=speak, note: str = "") -> Path:
-    """`note` hiện ở cảnh cuối (ví dụ thông báo link tiếp thị)."""
-    parts = [scene_clip(s, folder, i, voice, note if i == len(scenes) - 1 else "") for i, s in enumerate(scenes)]
+def join(parts: list[Path], folder: Path) -> Path:
+    """Ghép các cảnh, cân âm lượng, trộn nhạc; chỉ giữ video và tranh gốc."""
     playlist = folder / "parts.txt"
     playlist.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
     output, joined = folder / "video.mp4", folder / "joined.mov"
@@ -200,6 +250,12 @@ def render(scenes: list[dict], folder: Path, voice=speak, note: str = "") -> Pat
     ffmpeg(*inputs, "-filter_complex", graph, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac",
            "-b:a", "192k", "-movflags", "+faststart", output)
     for leftover in folder.iterdir():
-        if leftover != output:
+        if leftover != output and leftover.suffix != ".svg" and leftover.name != "thumbnail.jpg" and not re.fullmatch(r"art-\d+\.png", leftover.name):
             leftover.unlink()
     return output
+
+
+def render(scenes: list[dict], folder: Path, voice=speak, note: str = "") -> Path:
+    """`note` hiện ở cảnh cuối (ví dụ thông báo link tiếp thị)."""
+    parts = [scene_clip(s, folder, i, voice, note if i == len(scenes) - 1 else "") for i, s in enumerate(scenes)]
+    return join(parts, folder)

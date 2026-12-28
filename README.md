@@ -24,6 +24,25 @@ Windows: `./setup.ps1` làm các bước trên; `./setup.ps1 -Schedule` đặt l
 
 `topics.txt`: mỗi dòng một chủ đề, dùng lần lượt.
 
+Phụ đề khớp theo từng từ, cảnh quay đổi khoảng mỗi 4 giây. Hai cách làm này tham khảo từ [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo).
+
+## Video giải thích (ngang 16:9, thử nghiệm)
+```bash
+python -m studio make "Con đường tơ lụa" --style explainer
+```
+AI viết lời và tự vẽ từng cảnh bằng SVG ba lớp, hệ thống cho các lớp chuyển động. Tranh gốc `art-*.svg` nằm cạnh video. Một video tốn nhiều lượt gọi AI. Hãy kiểm tra sự kiện trước khi đăng.
+
+Nếu lỗi giữa chừng, chạy lại đúng lệnh cũ để làm tiếp. Có `AGNES_API_KEY` thì mỗi cảnh dùng một ảnh AI của Agnes thay cho tranh SVG. Nội dung mô tả cảnh được gửi tới dịch vụ này; hãy đọc điều khoản của họ trước khi dùng cho video kiếm tiền.
+
+Video dài: thêm `--minutes 6`. Mỗi phút khoảng 5 cảnh, mỗi cảnh một lượt gọi AI. Ảnh bìa `thumbnail.jpg` được tạo sẵn.
+
+## Video giới thiệu sản phẩm
+Tạo thư mục chứa ảnh, video bạn tự quay và `notes.txt` ghi những điều có thật về sản phẩm, rồi chạy:
+```bash
+python -m studio make "Tên sản phẩm" --style review --media duong-dan-thu-muc
+```
+Tên trùng với `products.csv` thì link tiếp thị được gắn vào mô tả.
+
 ## Dùng AI không cần API key
 | Cách | Cấu hình | Ghi chú |
 | --- | --- | --- |

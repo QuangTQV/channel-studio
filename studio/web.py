@@ -19,11 +19,11 @@ def page() -> str:
             for value, label in (("approved", "Duyệt"), ("rejected", "Bỏ"))) if m["status"] == "review" else ""
         scenes = "".join(f"<li>{escape(s['voice'])}</li>" for s in m["scenes"])
         cards.append(
-            f'<article><video src="/video/{m["id"]}" controls preload="metadata"></video><div><h2>{escape(m["title"])}</h2>'
+            f'<article class="{m.get("style_name", "short")}"><video src="/video/{m["id"]}" controls preload="metadata"></video><div><h2>{escape(m["title"])}</h2>'
             f'<p>{m["status"]} · đã đăng: {", ".join(m["posted"]) or "chưa"} · lượt xem: {m.get("views", "-")}</p>{buttons}'
             f'<ol>{scenes}</ol><textarea readonly rows="6">{escape(pipeline.caption(m))}</textarea></div></article>')
     return ('<!doctype html><meta charset="utf-8"><title>Channel Studio</title><style>body{font:15px system-ui;max-width:900px;margin:auto;padding:16px}'
-            'article{display:flex;gap:16px;border-bottom:1px solid #ccc;padding:16px 0}video{width:240px;height:427px;background:#000}'
+            'article{display:flex;gap:16px;border-bottom:1px solid #ccc;padding:16px 0}video{width:240px;height:427px;background:#000}.explainer{flex-direction:column}.explainer video{width:100%;height:auto}'
             'textarea{width:100%}form{display:inline}button{padding:8px 20px;margin-right:8px}</style><h1>Video</h1>'
             + ("".join(cards) or "<p>Chưa có video.</p>"))
 

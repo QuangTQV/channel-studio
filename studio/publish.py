@@ -42,7 +42,13 @@ def youtube(http: httpx.Client, video: Path, title: str, caption: str) -> str:
                          "containsSyntheticMedia": True}}))
     done = _ok(http.put(start.headers["location"], content=video.read_bytes(),
                         headers={"Authorization": f"Bearer {token}", "Content-Type": "video/mp4"}))
-    return done.json()["id"]
+    ident = done.json()["id"]
+    cover = video.with_name("thumbnail.jpg")
+    if cover.exists():
+        # Kênh chưa xác minh không được đặt ảnh bìa; video vẫn tính là đã đăng.
+        http.post(f"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={ident}",
+                  headers={"Authorization": f"Bearer {token}", "Content-Type": "image/jpeg"}, content=cover.read_bytes())
+    return ident
 
 
 def facebook(http: httpx.Client, video: Path, title: str, caption: str) -> str:

@@ -1,7 +1,7 @@
 import argparse
 import sys
 
-from . import config, llm, pipeline, publish, web, youtube_auth
+from . import config, explainer, llm, pipeline, publish, review, web, youtube_auth
 
 
 def main() -> None:
@@ -13,6 +13,10 @@ def main() -> None:
     make = sub.add_parser("make", help="tạo một video")
     make.add_argument("topic", nargs="?", default="")
     make.add_argument("--script", default="", help="dùng kịch bản JSON tự viết")
+    make.add_argument("--style", choices=["short", "explainer", "review"], default="short",
+                      help="short: dọc ngắn; explainer: ngang, vẽ minh họa; review: giới thiệu sản phẩm")
+    make.add_argument("--minutes", type=float, default=1, help="độ dài video explainer")
+    make.add_argument("--media", default="", help="thư mục ảnh/video và notes.txt cho review")
     sub.add_parser("prompt", help="in lời nhắc để dán vào AI bản web").add_argument("topic", nargs="?", default="")
     sub.add_parser("list")
     sub.add_parser("check", help="thử các nguồn AI (tốn một ít hạn mức)")
@@ -25,7 +29,16 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "make":
-        meta = pipeline.make(args.topic, args.script)
+        if args.style == "explainer":
+            if not args.topic:
+                sys.exit("Cần nêu chủ đề")
+            meta = explainer.make(args.topic, minutes=args.minutes)
+        elif args.style == "review":
+            if not args.topic or not args.media:
+                sys.exit("Cần tên sản phẩm và --media")
+            meta = review.make(args.topic, args.media)
+        else:
+            meta = pipeline.make(args.topic, args.script)
         print(meta["id"], meta["status"], meta["title"], "\n", pipeline.folder() / meta["id"] / "video.mp4")
     elif args.command == "prompt":
         print(pipeline.prompt(args.topic))
