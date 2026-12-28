@@ -12,7 +12,10 @@ log = logging.getLogger("studio.quality")
 
 CRITIC = """Bạn là biên tập viên khó tính của một kênh video. Chấm kịch bản theo: 2 giây đầu có khiến người xem dừng lại,
 thông tin cụ thể và hữu ích, mạch kể, tiếng Việt tự nhiên, không lặp ý, lời hứa ở tiêu đề được trả lời trong video.
-Liệt kê vào "risks" mọi khẳng định có thể sai hoặc gây hại (số liệu, sự kiện, y tế, tiền bạc, pháp lý, người thật).
+"risks" chỉ gồm lỗi NGHIÊM TRỌNG đủ để không được đăng: khẳng định sai hoặc bịa (số liệu, sự kiện, lời người thật),
+lời khuyên y tế, tiền bạc, pháp lý có thể làm người xem thiệt hại, bôi nhọ người hay tổ chức có thật.
+Ví dụ giả định đã nói rõ, cách diễn đạt nên chặt hơn hay gợi ý bổ sung thì ghi vào "problems", không phải "risks".
+Không có lỗi nghiêm trọng thì "risks" là [].
 Chỉ trả về JSON: {"score": 1-10, "problems": ["cách sửa cụ thể"], "risks": ["..."]}"""
 
 

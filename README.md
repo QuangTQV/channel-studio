@@ -161,7 +161,16 @@ Claude Code và Codex đi kèm extension VS Code được tìm thấy tự độ
 **Không muốn cài gì:** chạy `prompt`, dán vào bản web của một trợ lý AI, lưu câu trả lời vào `reply.json`, rồi `make "chủ đề" --script reply.json`. Dự án không tự động hóa trang web chat vì điều khoản các dịch vụ không cho phép.
 
 ### Giọng đọc
-`TTS_CHAIN` nhận `edge` (miễn phí), `openai`, `elevenlabs`, ví dụ `elevenlabs,edge`. `edge` dùng thư viện không chính thức `edge-tts`, hay ngắt kết nối và có thể ngừng hoạt động; hãy xem điều khoản trước khi dùng thương mại. Phụ đề sáng từng từ chỉ có với `edge`.
+`TTS_CHAIN` nhận `edge` (miễn phí), `piper`, `openai`, `elevenlabs`, ví dụ `edge,piper`. `edge` dùng thư viện không chính thức `edge-tts`, hay ngắt kết nối và có thể ngừng hoạt động; hãy xem điều khoản trước khi dùng thương mại. Phụ đề sáng từng từ chỉ có với `edge`.
+
+**Giọng dự phòng chạy trên máy (nên cài):** `edge` hay ngắt kết nối; [Piper](https://github.com/OHF-Voice/piper1-gpl) đọc được cả khi mất mạng.
+```bash
+pip install piper-tts "onnxruntime<1.21"   # bản mới hơn bị sập trên Windows
+mkdir -p data/voices && cd data/voices
+curl -LO https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx
+curl -LO https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx.json
+```
+Rồi đặt `TTS_CHAIN=edge,piper` và `PIPER_MODEL=data/voices/vi_VN-vais1000-medium.onnx`. Giọng vais1000 theo CC BY 4.0 (cần ghi công khi công bố), piper-tts theo GPL-3.0. Phụ đề của giọng này chia theo cụm.
 
 ### Hình và nhạc
 | Cấu hình | Tác dụng |
@@ -203,7 +212,9 @@ Giới hạn mỗi ngày đặt bằng `PER_DAY`, `PUBLISH_PER_DAY`, `MAX_PENDIN
 | Tách khung truyện | Kiểm thử tự động và trên trang tự tạo, chưa thử trên nhiều bộ truyện |
 | AI đọc ảnh (`recap` manga) | Đã tạo video thật bằng Claude Code, trên trang tự tạo |
 | `recap` phim, `review` sản phẩm | Kiểm thử tự động với AI giả lập |
-| Tự vận hành và Telegram | Kiểm thử tự động, chưa chạy thật |
+| Tự vận hành (`auto`) | Đã chạy thật một nhịp: viết, chấm, dựng, chờ duyệt. Chưa chạy dài ngày theo lịch |
+| Giọng Piper | Đã tạo video thật trên Windows |
+| Telegram | Kiểm thử tự động, chưa chạy thật |
 | Đăng YouTube, Facebook, TikTok | Chưa thử với tài khoản thật |
 | Pexels, Agnes, giọng OpenAI và ElevenLabs | Chưa thử với key thật |
 

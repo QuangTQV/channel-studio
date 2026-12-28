@@ -1,8 +1,12 @@
-"""Giọng đọc: thử lần lượt TTS_CHAIN (edge, openai, elevenlabs). Ghi kèm mốc từng từ nếu dịch vụ có."""
+"""Giọng đọc: thử lần lượt TTS_CHAIN (edge, piper, openai, elevenlabs). Ghi kèm mốc từng từ nếu dịch vụ có."""
 
 import asyncio
 import json
 import logging
+import os
+import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -27,13 +31,19 @@ async def _edge_stream(text: str, path: Path) -> None:
     path.with_suffix(".words.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
 
 
+def chain() -> list[str]:
+    return [n.strip() for n in config.get("TTS_CHAIN", "edge").split(",") if n.strip()]
+
+
 def edge(text: str, path: Path) -> bool:
-    for attempt in range(7):
+    # Còn giọng dự phòng thì không chờ lâu.
+    tries = 2 if len(chain()) > 1 else 7
+    for attempt in range(tries):
         try:
             asyncio.run(_edge_stream(text, path))
             return True
         except Exception:  # dịch vụ thỉnh thoảng ngắt kết nối
-            if attempt == 6:
+            if attempt == tries - 1:
                 raise
             time.sleep(min(30, 5 * (attempt + 1)))
 
@@ -61,13 +71,32 @@ def elevenlabs(text: str, path: Path) -> bool:
     return True
 
 
-PROVIDERS = {"edge": edge, "openai": openai, "elevenlabs": elevenlabs}
+def piper(text: str, path: Path) -> bool:
+    """Chạy ngay trên máy, không cần mạng. Cần `pip install piper-tts` và PIPER_MODEL=đường dẫn file .onnx."""
+    model = config.get("PIPER_MODEL")
+    if not model:
+        return False
+    model = Path(model) if Path(model).is_absolute() else config.ROOT / model
+    from . import video
+
+    with tempfile.TemporaryDirectory() as scratch:
+        wav = Path(scratch) / "speech.wav"
+        # Gọi như chương trình ngoài: piper-tts theo giấy phép GPL, không nhúng vào mã dự án.
+        subprocess.run([sys.executable.replace("pythonw", "python"), "-m", "piper", "-m", str(model), "-f", str(wav)],
+                       input=text, text=True, encoding="utf-8", check=True, capture_output=True, timeout=300,
+                       env={**os.environ, "PYTHONUTF8": "1"},  # Windows mặc định đọc stdin bằng cp1252, hỏng tiếng Việt
+                       creationflags=video.QUIET)
+        video.ffmpeg("-i", wav, "-b:a", "128k", "-f", "mp3", path)
+    return True
+
+
+PROVIDERS = {"edge": edge, "piper": piper, "openai": openai, "elevenlabs": elevenlabs}
 
 
 def speak(text: str, path: Path) -> None:
     failures = []
-    for name in config.get("TTS_CHAIN", "edge").split(","):
-        provider = PROVIDERS.get(name.strip())
+    for name in chain():
+        provider = PROVIDERS.get(name)
         if not provider:
             continue
         path.with_suffix(".words.json").unlink(missing_ok=True)  # mốc của lần thử trước không còn đúng

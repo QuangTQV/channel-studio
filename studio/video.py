@@ -128,6 +128,10 @@ def phrases(marks: list, words: int) -> list[list]:
         if not groups or len(groups[-1]) >= words or mark[1] - groups[-1][-1][2] > 0.25:
             groups.append([])
         groups[-1].append(mark)
+    # Một chữ lẻ bị tách chỉ vì đủ số từ thì nhập vào cụm trước.
+    for i in range(len(groups) - 1, 0, -1):
+        if len(groups[i]) == 1 and groups[i][0][1] - groups[i - 1][-1][2] <= 0.25:
+            groups[i - 1] += groups.pop(i)
     return groups
 
 
@@ -173,6 +177,8 @@ def captions(voice: str, duration: float, words: int = 5) -> list[tuple[str, flo
     """Chia lời đọc thành cụm ngắn, thời gian tỉ lệ theo số ký tự."""
     tokens = voice.split()
     chunks = [" ".join(tokens[i:i + words]) for i in range(0, len(tokens), words)]
+    if len(chunks) > 1 and len(chunks[-1].split()) == 1:
+        chunks[-2:] = [" ".join(chunks[-2:])]
     total = sum(len(c) for c in chunks) or 1
     out, start = [], 0.0
     for chunk in chunks:

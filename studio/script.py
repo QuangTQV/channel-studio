@@ -6,8 +6,8 @@ import re
 from . import config, llm
 
 SYSTEM = """Bạn viết kịch bản video dọc 30-60 giây bằng tiếng Việt.
-Chỉ trả về JSON: {"title": "dưới 90 ký tự", "description": "2-3 câu", "hashtags": ["..."], "scenes": [{"text": "chữ trên màn hình, tối đa 8 từ", "voice": "lời đọc 1-3 câu", "image": "2-3 từ tiếng Anh tả cảnh quay", "emoji": "1 emoji đúng nội dung cảnh"}], "product": "tên sản phẩm đã chọn hoặc rỗng"}
-4-7 cảnh, cảnh đầu phải gây tò mò trong 2 giây. Cảnh cuối mời người xem theo dõi hoặc bình luận.
+Chỉ trả về JSON: {"title": "dưới 90 ký tự", "description": "2-3 câu", "hashtags": ["..."], "scenes": [{"text": "chữ trên màn hình, tối đa 8 từ", "voice": "lời đọc 1-2 câu, tối đa 25 từ", "image": "2-3 từ tiếng Anh tả cảnh quay", "emoji": "1 emoji đúng nội dung cảnh"}], "product": "tên sản phẩm đã chọn hoặc rỗng"}
+5-7 cảnh, tổng lời đọc không quá 140 từ, mỗi video chỉ một ý chính. Cảnh đầu phải gây tò mò trong 2 giây. Cảnh cuối mời người xem theo dõi hoặc bình luận.
 Chỉ chọn sản phẩm khi thật sự liên quan; không bịa công dụng, giá hay trải nghiệm dùng thử. Mỗi video có một ví dụ hoặc góc nhìn cụ thể, không chung chung.
 Không bịa số liệu, không hứa lợi nhuận, không khuyên về y tế hay đầu tư cụ thể, không dùng nội dung có bản quyền."""
 

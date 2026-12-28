@@ -479,3 +479,34 @@ def test_open_webcomic_episode_is_downloaded_with_translation_fallback():
     assert seen[1:] == ["/0_sources/ep02_X/low-res/en_P01.jpg", "/0_sources/ep02_X/low-res/en_P02.jpg"]
     with pytest.raises(RuntimeError):
         sources.pages("pepper:99", client)
+
+
+def test_lone_word_joins_previous_caption():
+    marks = [["một", 0, 0.2], ["hai", 0.25, 0.4], ["ba", 0.45, 0.6]]
+    assert [len(g) for g in video.phrases(marks, 2)] == [3]
+    assert [p[0] for p in video.captions("một hai ba", 3.0, 2)] == ["một hai ba"]
+
+
+def test_offline_voice_needs_model(monkeypatch, tmp_path):
+    from studio import tts
+
+    monkeypatch.delenv("PIPER_MODEL", raising=False)
+    assert tts.piper("a", tmp_path / "a.mp3") is False
+
+
+def test_offline_voice_receives_vietnamese_as_utf8(monkeypatch, tmp_path):
+    import subprocess
+
+    from studio import tts
+
+    seen = {}
+
+    def fake(command, **options):
+        seen.update(options)
+        video.ffmpeg("-f", "lavfi", "-i", "sine=duration=1", command[command.index("-f") + 1])
+
+    real = subprocess.run
+    monkeypatch.setattr(tts.subprocess, "run", lambda c, **o: fake(c, **o) if "piper" in c else real(c, **o))
+    monkeypatch.setenv("PIPER_MODEL", "x.onnx")
+    assert tts.piper("Đường đi", tmp_path / "a.mp3")
+    assert seen["env"]["PYTHONUTF8"] == "1" and seen["encoding"] == "utf-8"

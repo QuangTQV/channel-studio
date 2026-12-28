@@ -125,6 +125,11 @@ class Shot:
         flat = round(height * 0.62)
         if picture.width * flat / picture.height > width * 1.15:
             return back, picture.resize((round(picture.width * flat / picture.height), flat), Image.LANCZOS)
+        roomy = round(width * 0.62)
+        grown = round(picture.height * roomy / picture.width)
+        if width > height and picture.width * height * 0.92 / picture.height < roomy and grown <= height * 1.45 \
+                and roomy <= picture.width * 3:
+            return back, picture.resize((roomy, grown), Image.LANCZOS)
         scale = min(width * 0.96 / picture.width, height * 0.92 / picture.height, 3)
         front = picture.resize((round(picture.width * scale), round(picture.height * scale)), Image.LANCZOS)
         back.paste(front, ((width - front.width) // 2, (height - front.height) // 2))
@@ -148,9 +153,10 @@ class Shot:
                                      (1, 0, progress * (strip.width - width), 0, 1, 0), Image.BILINEAR)
             out.paste(window, (0, (height - strip.height) // 2))
             return out
-        window = strip.transform((strip.width, height), Image.AFFINE, (1, 0, 0, 0, 1, progress * (strip.height - height)),
-                                 Image.BILINEAR)
-        out.paste(window, ((width - strip.width) // 2, 0))
+        travel = max(0, strip.height - height)
+        window = strip.transform((strip.width, min(height, strip.height)), Image.AFFINE,
+                                 (1, 0, 0, 0, 1, progress * travel), Image.BILINEAR)
+        out.paste(window, ((width - strip.width) // 2, (height - window.height) // 2))
         return out
 
 
@@ -163,6 +169,12 @@ def frame_at(shots: list[Shot], now: float) -> Image.Image:
     if i > 1:
         shots[i - 2].ready = None  # giải phóng bộ nhớ
     return image
+
+
+def cropped(path: Path) -> tuple[Image.Image, tuple[int, int]]:
+    layer = Image.open(path).convert("RGBA")
+    box = layer.getbbox() or (0, 0, 1, 1)
+    return layer.crop(box), box[:2]
 
 
 def render(scenes: list[dict], pictures: list[Path], folder: Path, size: tuple[int, int], voice=video.speak,
@@ -214,15 +226,17 @@ def render(scenes: list[dict], pictures: list[Path], folder: Path, size: tuple[i
          "-pix_fmt", "yuv420p", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000", "-c:a", "aac", "-b:a", "192k",
          "-shortest", "-movflags", "+faststart", str(output)],
         stdin=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    loaded: dict[Path, Image.Image] = {}
+    loaded: dict[Path, tuple] = {}
     try:
         for index in range(round(clock * FPS)):
             now = index / FPS
             image = frame_at(shots, now)
             for start, end, path in words:
                 if start <= now < end:
-                    layer = loaded.setdefault(path, Image.open(path).convert("RGBA"))
-                    image.paste(layer, (0, 0), layer)
+                    if path not in loaded:
+                        loaded[path] = cropped(path)
+                    layer, corner = loaded[path]
+                    image.paste(layer, corner, layer)
             process.stdin.write(image.tobytes())
     finally:
         process.stdin.close()
