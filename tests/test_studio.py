@@ -444,3 +444,20 @@ def test_anilist_link_selects_exact_work():
 
     assert recap.anilist_link("https://anilist.co/manga/118586/Frieren/") == ("MANGA", 118586)
     assert recap.anilist_link("Frieren") is None
+
+
+def test_recap_attaches_and_discloses_affiliate_link(monkeypatch, tmp_path):
+    from PIL import Image
+
+    from studio import llm, recap
+
+    media = tmp_path / "anh"
+    media.mkdir()
+    Image.new("RGB", (640, 360), "red").save(media / "1.png")
+    (media / "notes.txt").write_text("Hay", encoding="utf-8")
+    plan = '{"title": "T", "scenes": [{"heading": "A", "voice": "một"}]}'
+    monkeypatch.setattr(llm, "see", lambda *a: (plan, "fake"))
+    monkeypatch.setattr(pipeline, "products", lambda: {"Phim": "https://x.test/mua"})
+    monkeypatch.delenv("AFFILIATE_LINK", raising=False)
+    meta = recap.make("Phim", "movie", str(media), voice=tone)
+    assert meta["link"] == "https://x.test/mua" and pipeline.caption(meta).startswith("Link tiếp thị liên kết")

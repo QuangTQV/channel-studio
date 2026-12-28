@@ -114,6 +114,7 @@ python -m studio make "https://anilist.co/manga/118586" --style recap           
 - Trang manga được tách thành từng khung theo đường rãnh. Trang xếp khung lệch hoặc tràn viền có thể không tách được.
 - Với `claude_cli`, `codex` hoặc `anthropic`, AI xem ảnh và chọn khung khớp với từng câu kể, tối đa 120 ảnh mỗi video. Nguồn khác thì ảnh xếp lần lượt.
 - Đặt tên file theo thứ tự đọc. `notes.txt` ghi tình tiết và cảm nhận của bạn.
+- Một dòng trong `products.csv` trùng tên tác phẩm (hoặc `AFFILIATE_LINK`) sẽ gắn link mua vào mô tả, kèm thông báo tiếp thị trong video.
 - Video recap luôn chờ duyệt.
 
 ## Lệnh

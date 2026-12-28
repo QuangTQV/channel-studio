@@ -166,7 +166,7 @@ def frame_at(shots: list[Shot], now: float) -> Image.Image:
 
 
 def render(scenes: list[dict], pictures: list[Path], folder: Path, size: tuple[int, int], voice=video.speak,
-           seconds_per_picture: float = 4.5) -> Path:
+           seconds_per_picture: float = 4.5, note: str = "") -> Path:
     width, height = size
     shots: list[Shot] = []
     words: list[tuple[float, float, Path]] = []  # (từ, đến, lớp chữ)
@@ -197,6 +197,10 @@ def render(scenes: list[dict], pictures: list[Path], folder: Path, size: tuple[i
             layer = folder / f"{i}-cap{n}.png"
             video.text_layer(chunk, layer, 58, round(height * (0.88 if width > height else 0.76)), canvas=size)
             words.append((clock + start, clock + end, layer))
+        if note and i == len(scenes) - 1:  # thông báo tiếp thị hiện suốt cảnh cuối
+            layer = folder / "note.png"
+            video.text_layer(note, layer, 36, round(height * (0.2 if width > height else 0.66)), canvas=size)
+            words.append((clock, clock + length, layer))
         clock += length
 
     playlist, track = folder / "sounds.txt", folder / "track.wav"
@@ -290,7 +294,10 @@ def make(title: str, kind: str = "anime", media: str = "", vertical: bool = Fals
             raise RuntimeError("Chưa gọi được AI viết kịch bản")
         data = parse(result[0])
         plan.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    render(data["scenes"], files, folder, (1080, 1920) if vertical else (1920, 1080), voice)
+    # Dòng trong products.csv trùng tên tác phẩm, không có thì dùng link chung.
+    link = pipeline.products().get(title) or config.get("AFFILIATE_LINK")
+    render(data["scenes"], files, folder, (1080, 1920) if vertical else (1920, 1080), voice,
+           note="Mô tả có link tiếp thị liên kết" if link else "")
     for name in ("official", "panels"):
         shutil.rmtree(folder / name, ignore_errors=True)
     if temporary:
@@ -298,7 +305,7 @@ def make(title: str, kind: str = "anime", media: str = "", vertical: bool = Fals
     ident = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     folder.rename(pipeline.folder() / ident)
     data["description"] += "\n\nHình ảnh thuộc về tác giả và đơn vị phát hành, dùng để bình luận."
-    meta = {"id": ident, "topic": title, "style_name": "short" if vertical else "explainer", **data,
+    meta = {"id": ident, "topic": title, "style_name": "short" if vertical else "explainer", **data, "link": link,
             "posted": {}, "errors": {}, "status": "review"}
     pipeline.save(meta)
     return meta
