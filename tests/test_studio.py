@@ -12,7 +12,8 @@ def isolated(monkeypatch, tmp_path):
     for _, keys in publish.PLATFORMS.values():
         for key in keys:
             monkeypatch.delenv(key, raising=False)
-    monkeypatch.delenv("AUTO_APPROVE", raising=False)
+    for name in ("AUTO_APPROVE", "TELEGRAM_BOT_TOKEN", "STYLE", "PER_DAY", "MIN_SCORE"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("PEXELS_API_KEY", raising=False)
     monkeypatch.delenv("AGNES_API_KEY", raising=False)
 
@@ -235,3 +236,177 @@ def test_word_highlight_positions(tmp_path):
     (tmp_path / "a.words.json").write_text('[["thế giới",0.1,0.8],["đổi",0.9,1.2],["thay",1.5,2.0]]', encoding="utf-8")
     assert video.karaoke(tmp_path / "a.mp3", 3.0, 2) == [
         ("thế giới đổi", 0, 0.0, 0.9), ("thế giới đổi", 2, 0.9, 1.5), ("thay", 0, 1.5, 3.0)]
+
+
+def fake_ai(monkeypatch, scores):
+    """Biên tập viên giả chấm lần lượt theo `scores`."""
+    import json
+
+    from studio import llm, quality
+
+    marks = iter(scores)
+    calls = []
+
+    def complete(system, user):
+        calls.append(system)
+        if system == quality.CRITIC:
+            return json.dumps({"score": next(marks), "problems": ["mở đầu nhạt"], "risks": []}), "fake"
+        return SCRIPT, "fake"
+
+    monkeypatch.setattr(llm, "complete", complete)
+    return calls
+
+
+def long_tone(text, path):
+    video.ffmpeg("-f", "lavfi", "-i", "sine=duration=16", path)
+
+
+def test_weak_script_is_rewritten_and_only_good_video_is_auto_approved(monkeypatch):
+    from studio import quality
+
+    monkeypatch.setenv("AUTO_APPROVE", "1")
+    calls = fake_ai(monkeypatch, [4, 9, 5, 6])
+    good = pipeline.make("một", voice=long_tone)
+    assert good["status"] == "approved" and good["quality"]["score"] == 9
+    assert calls.count(quality.CRITIC) == 2
+    weak = pipeline.make("hai", voice=long_tone)
+    assert weak["status"] == "review" and weak["quality"]["problems"]
+
+
+def test_silent_video_fails_inspection(tmp_path):
+    from studio import quality
+
+    clip = tmp_path / "v.mp4"
+    video.ffmpeg("-f", "lavfi", "-i", "color=black:s=320x320:d=20", "-f", "lavfi", "-i", "anullsrc", "-t", "20", clip)
+    found = " ".join(quality.inspect(clip))
+    assert "tiếng" in found and "câm" in found and "đen" in found
+
+
+def test_autopilot_resumes_after_failure_and_respects_daily_limit(monkeypatch):
+    from studio import autopilot, quality
+
+    calls = fake_ai(monkeypatch, [8])
+    spoken = []
+
+    def flaky(text, path):
+        if not spoken:
+            spoken.append(1)
+            raise ConnectionError
+        long_tone(text, path)
+
+    monkeypatch.setattr(pipeline, "next_topic", lambda: "chủ đề")
+    original = pipeline.make
+    monkeypatch.setattr(pipeline, "make", lambda topic="": original(topic, voice=flaky))
+    autopilot.tick()
+    assert not pipeline.videos() and autopilot.state()["failures"] == 1
+    autopilot.tick()
+    autopilot.tick()
+    assert len(pipeline.videos()) == 1 and autopilot.state()["failures"] == 0
+    assert len(calls) == 2 and calls[1] == quality.CRITIC  # không viết lại kịch bản khi chạy tiếp
+
+
+def test_autopilot_pauses_after_repeated_failures(monkeypatch):
+    from studio import autopilot
+
+    tries = []
+    monkeypatch.setattr(autopilot, "create", lambda current: tries.append(1) or 1 / 0)
+    for _ in range(5):
+        autopilot.tick()
+    assert len(tries) == 3
+
+
+def test_only_one_run_at_a_time():
+    from studio import autopilot
+
+    assert autopilot.lock() and not autopilot.lock()
+
+
+def test_publishing_backs_off_and_limits_per_day(monkeypatch, tmp_path):
+    attempts = []
+
+    def fail(*args):
+        attempts.append(1)
+        raise RuntimeError("HTTP 500")
+
+    monkeypatch.setenv("FB_PAGE_ID", "1")
+    monkeypatch.setitem(publish.PLATFORMS, "facebook", (fail, ("FB_PAGE_ID",)))
+    first = make(tmp_path)
+    pipeline.set_status(first["id"], "approved")
+    pipeline.publish_approved()
+    pipeline.publish_approved()
+    assert len(attempts) == 1  # chưa đến giờ thử lại
+    second = make(tmp_path)
+    pipeline.set_status(second["id"], "approved")
+    monkeypatch.setitem(publish.PLATFORMS, "facebook", (lambda *a: "ok", ("FB_PAGE_ID",)))
+    pipeline.publish_approved()
+    assert sum(bool(m["posted"]) for m in pipeline.videos()) == 1
+
+
+def test_telegram_accepts_only_own_chat(monkeypatch):
+    from studio import notify
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "5")
+    updates = [{"update_id": n, "callback_query": {"id": "c", "data": f"approved:{ident}", "message": {"chat": {"id": chat}}}}
+               for n, chat, ident in ((1, 5, "a"), (2, 6, "b"))]
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, json={"result": updates if "getUpdates" in str(r.url) else True})))
+    assert notify.decisions(0, client) == ([("approved", "a")], 3)
+
+
+def test_recap_uses_own_pictures_in_order_and_waits_for_review(monkeypatch, tmp_path):
+    from PIL import Image
+
+    from studio import llm, recap
+
+    media = tmp_path / "truyen"
+    media.mkdir()
+    Image.new("RGB", (300, 1500), "blue").save(media / "10.png")  # trang dài, được cuộn
+    Image.new("RGB", (640, 360), "red").save(media / "2.png")
+    assert [p.name for p in sorted(media.glob("*.png"), key=recap.natural)] == ["2.png", "10.png"]
+    with pytest.raises(RuntimeError):
+        recap.make("Phim", "movie", str(media), voice=tone)
+    (media / "notes.txt").write_text("Phim hay", encoding="utf-8")
+    plan = '{"title": "T", "scenes": [{"heading": "A", "voice": "một"}, {"heading": "B", "voice": "hai"}]}'
+    seen = []
+    monkeypatch.setattr(llm, "see", lambda s, u, images: seen.append(images[0].name) or (plan, "fake"))
+    monkeypatch.setenv("AUTO_APPROVE", "1")
+    meta = recap.make("Phim", "movie", str(media), voice=tone)
+    out = pipeline.folder() / meta["id"] / "video.mp4"
+    assert meta["status"] == "review" and abs(video.duration_of(out) - 2.7) < 0.3
+
+
+def test_anilist_facts_and_pictures():
+    from studio import recap
+
+    found = {"title": {"romaji": "R", "english": None}, "description": "<br>Chuyện", "genres": ["Drama"],
+             "averageScore": 80, "bannerImage": None, "coverImage": {"extraLarge": "https://x/c.jpg"},
+             "characters": {"nodes": [{"name": {"full": "Nhân vật"}, "image": {"large": "https://x/n.png"}}]}}
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"data": {"Media": found}})))
+    info = recap.lookup("R", "anime", client)
+    assert info["pictures"] == ["https://x/c.jpg", "https://x/n.png"] and "<br>" not in info["facts"]
+
+
+def test_manga_page_is_split_in_reading_order():
+    from PIL import Image, ImageDraw
+
+    from studio import panels
+
+    page = Image.new("RGB", (600, 900), "white")
+    draw = ImageDraw.Draw(page)
+    for box, color in (((20, 20, 580, 420), "red"), ((20, 440, 290, 880), "green"), ((310, 440, 580, 880), "blue")):
+        draw.rectangle(box, fill=color)
+    colors = [p.getpixel((p.width // 2, p.height // 2)) for p in panels.split(page)]
+    assert colors == [(255, 0, 0), (0, 0, 255), (0, 128, 0)]
+    assert [p.getpixel((5, 5)) for p in panels.split(page, right_to_left=False)][1] == (0, 128, 0)
+    assert len(panels.split(Image.new("RGB", (400, 600), "gray"))) == 1
+
+
+def test_image_reading_falls_back_when_no_provider_can_see(monkeypatch, tmp_path):
+    from studio import llm
+
+    monkeypatch.setenv("LLM_CHAIN", "local,claude_cli")
+    monkeypatch.setitem(llm.VISION, "claude_cli", lambda s, u, i: "thấy")
+    assert llm.see("s", "u", []) == ("thấy", "claude_cli")
+    monkeypatch.setenv("LLM_CHAIN", "local")
+    assert llm.see("s", "u", []) is None

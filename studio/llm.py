@@ -1,6 +1,7 @@
 """LLM gateway: thử lần lượt các provider trong LLM_CHAIN; hết thì trả None để dùng mẫu offline.
 SDK của nhà cung cấp chỉ được import trong file này."""
 
+import base64
 import logging
 import re
 import shlex
@@ -93,15 +94,18 @@ def _find(name: str) -> str | None:
     return str(max(matches, key=lambda p: p.stat().st_mtime)) if matches else None
 
 
-def _run_cli(name: str, args: list[str], prompt: str, output: str = "") -> str | None:
+def _run_cli(name: str, args: list[str], prompt: str, output: str = "", images: tuple = ()) -> str | None:
     """Gọi CLI chính thức đã đăng nhập bằng tài khoản. Chạy trong thư mục trống, lời nhắc đi qua stdin."""
     program = _find(name)
     if not program:
         log.warning("Chưa cài %s", name)
         return None
     with tempfile.TemporaryDirectory() as scratch:
+        for image in images:
+            shutil.copy(image, scratch)
         done = subprocess.run([program, *args], input=prompt, cwd=scratch, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=300)
+                              encoding="utf-8", errors="replace", timeout=300,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if done.returncode:
             log.warning("%s thoát mã %s (chưa đăng nhập hoặc hết hạn mức?)", name, done.returncode)
             return None
@@ -127,6 +131,44 @@ def _command(system: str, user: str) -> str | None:
     if not parts:
         return None
     return _run_cli(parts[0].strip('"'), [p.strip('"') for p in parts[1:]], f"{system}\n\n{user}")
+
+
+def _claude_cli_vision(system: str, user: str, images: list[Path]) -> str | None:
+    names = ", ".join(p.name for p in images)
+    prompt = f"{system}\n\nDùng công cụ Read xem các ảnh sau trong thư mục hiện tại trước khi trả lời: {names}\n\n{user}"
+    # Chỉ cho phép đọc file, vì chữ trong ảnh là dữ liệu lạ.
+    return _run_cli("claude", ["-p", "--tools", "Read"], prompt, images=images)
+
+
+def _codex_vision(system: str, user: str, images: list[Path]) -> str | None:
+    attach = [part for p in images for part in ("-i", p.name)]
+    return _run_cli("codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only", *attach,
+                              "--output-last-message", "reply.txt", "-"], f"{system}\n\n{user}", "reply.txt", images)
+
+
+def _anthropic_vision(system: str, user: str, images: list[Path]) -> str | None:
+    blocks = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                           "data": base64.standard_b64encode(p.read_bytes()).decode()}} for p in images]
+    return _anthropic(system, [*blocks, {"type": "text", "text": user}])
+
+
+VISION = {"anthropic": _anthropic_vision, "claude_cli": _claude_cli_vision, "codex": _codex_vision}
+
+
+def see(system: str, user: str, images: list[Path]) -> tuple[str, str] | None:
+    """Như `complete` nhưng gửi kèm ảnh .jpg; chỉ thử các nguồn đọc được ảnh."""
+    for name in config.get("LLM_CHAIN", "anthropic,local").split(","):
+        provider = VISION.get(name.strip())
+        if not provider:
+            continue
+        try:
+            text = provider(system, user, images)
+        except Exception as error:
+            log.warning("LLM %s không đọc được ảnh: %s", name, type(error).__name__)
+            continue
+        if text and text.strip():
+            return text.strip(), name.strip()
+    return None
 
 
 PROVIDERS = {"anthropic": _anthropic, "local": _local, "codex": _codex, "claude_cli": _claude_cli,

@@ -34,8 +34,8 @@ def request(topic: str, previous: list[str], best: list[str] = (), products: lis
             f"Sản phẩm có thể gợi ý: {'; '.join(products) or 'không có'}")
 
 
-def write(topic: str, previous: list[str], best: list[str] = (), products: list[str] = ()) -> dict:
-    result = llm.complete(SYSTEM, request(topic, previous, best, products))
+def write(topic: str, previous: list[str], best: list[str] = (), products: list[str] = (), advice: str = "") -> dict:
+    result = llm.complete(SYSTEM, f"{request(topic, previous, best, products)}\n{advice}")
     if not result:
         raise RuntimeError("Chưa gọi được AI. Đặt ANTHROPIC_API_KEY hoặc LOCAL_BASE_URL + LOCAL_MODEL, hoặc dùng --script file.json")
     return parse(result[0])

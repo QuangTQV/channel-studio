@@ -4,7 +4,6 @@ Thư mục tư liệu gồm ảnh, video và notes.txt (những điều có th�
 """
 
 import shutil
-from datetime import datetime
 from pathlib import Path
 
 from . import config, llm, pipeline, script, video
@@ -28,19 +27,19 @@ def make(product: str, media: str, voice=video.speak) -> dict:
         raise RuntimeError("Chưa gọi được AI viết kịch bản")
     data = script.parse(result[0])
     link = pipeline.products().get(product) or config.get("AFFILIATE_LINK")
-    ident = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    folder = pipeline.folder() / ident
-    folder.mkdir()
+    work = pipeline.draft(f"review|{product}|{source}")
     try:
         parts = []
         for i, scene in enumerate(data["scenes"]):
             chosen = files[i % len(files)]
             note = "Mô tả có link tiếp thị liên kết" if link and i == len(data["scenes"]) - 1 else ""
-            parts.append(video.scene_clip(scene, folder, i, voice, note, media=chosen))
-        video.join(parts, folder)
+            parts.append(video.scene_clip(scene, work, i, voice, note, media=chosen))
+        video.join(parts, work)
     except BaseException:
-        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
         raise
-    meta = {"id": ident, "topic": product, **data, "link": link, "posted": {}, "errors": {}, "status": "review"}
+    # Quảng cáo sản phẩm luôn chờ người duyệt.
+    meta = pipeline.finish(work, {"topic": product, **data, "link": link}, None, check=False)
+    meta["status"] = "review"
     pipeline.save(meta)
     return meta

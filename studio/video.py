@@ -194,13 +194,23 @@ def subtitles(voice: str, audio: Path, duration: float, words: int) -> list[tupl
             for g, start, end in zip(groups, starts, starts[1:] + [duration])]
 
 
+# Chạy nền theo lịch thì không được bật cửa sổ đen.
+QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def ffmpeg(*args) -> None:
-    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", *map(str, args)], check=True)
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", *map(str, args)], check=True,
+                   creationflags=QUIET)
+
+
+def run_ffmpeg(*args) -> str:
+    """Trả về phần ffmpeg in ra stderr (thông tin file, kết quả các bộ dò)."""
+    return subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", *map(str, args)], capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", creationflags=QUIET).stderr
 
 
 def duration_of(path: Path) -> float:
-    info = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-i", str(path)], capture_output=True, text=True,
-                          encoding="utf-8", errors="replace").stderr
+    info = run_ffmpeg("-i", path)
     found = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
     if not found:
         raise RuntimeError("File giọng đọc hỏng")

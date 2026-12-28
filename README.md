@@ -1,93 +1,229 @@
 # Channel Studio
 
-Tự viết kịch bản, đọc giọng, dựng video dọc và đăng lên YouTube Shorts, Facebook Reels, TikTok.
+Công cụ dựng video tiếng Việt bằng AI cho YouTube, Facebook và TikTok: viết kịch bản, đọc giọng, dựng hình, chờ bạn duyệt rồi đăng.
 
-## Cài đặt
-```bash
-python -m venv .venv
-.venv/Scripts/pip install -r requirements.txt   # Linux/macOS: .venv/bin/pip
-cp .env.example .env                            # điền NICHE và khóa AI
-.venv/Scripts/python -m studio make --script sample-script.json   # thử không cần khóa AI
+- **Bốn kiểu video:** video dọc ngắn, video giải thích có tranh minh họa, giới thiệu sản phẩm, review phim/anime/manga.
+- **Không bắt buộc API key:** dùng được Claude Code hoặc Codex đã đăng nhập trên máy, hay model chạy local.
+- **Người duyệt là mặc định:** video chỉ được đăng khi bạn đã duyệt, trừ khi bạn tự bật `AUTO_APPROVE`.
+
+> Dự án đang ở giai đoạn thử nghiệm. Xem [Mức độ đã kiểm thử](#mức-độ-đã-kiểm-thử) trước khi dùng cho kênh thật.
+
+## Mục lục
+- [Quy trình](#quy-trình)
+- [Bắt đầu nhanh](#bắt-đầu-nhanh)
+- [Các kiểu video](#các-kiểu-video)
+- [Lệnh](#lệnh)
+- [Cấu hình](#cấu-hình)
+- [Tự vận hành](#tự-vận-hành)
+- [Đăng lên nền tảng](#đăng-lên-nền-tảng)
+- [Mức độ đã kiểm thử](#mức-độ-đã-kiểm-thử)
+- [Bản quyền, chính sách và doanh thu](#bản-quyền-chính-sách-và-doanh-thu)
+- [Cấu trúc mã nguồn](#cấu-trúc-mã-nguồn)
+
+## Quy trình
+
+```mermaid
+flowchart LR
+    A[Chủ đề hoặc tư liệu] --> B[AI viết kịch bản]
+    B --> C[Giọng đọc]
+    C --> D[Dựng video]
+    D --> E{Bạn duyệt}
+    E -->|Duyệt| F[YouTube / Facebook / TikTok]
+    E -->|Bỏ| G[Không đăng]
 ```
 
-Windows: `./setup.ps1` làm các bước trên; `./setup.ps1 -Schedule` đặt lịch 8h hằng ngày.
+## Bắt đầu nhanh
 
-## Dùng
+**Yêu cầu:** Python 3.11 trở lên và kết nối mạng. ffmpeg được cài kèm qua `requirements.txt`.
+
+**Windows**
+```powershell
+git clone https://github.com/QuangTQV/channel-studio.git
+cd channel-studio
+./setup.ps1
+```
+
+**Linux, macOS**
+```bash
+git clone https://github.com/QuangTQV/channel-studio.git
+cd channel-studio
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env
+```
+
+Tạo video thử từ kịch bản mẫu, không cần AI (giọng đọc vẫn cần mạng):
+```bash
+.venv/Scripts/python -m studio make --script sample-script.json   # Linux, macOS: .venv/bin/python
+```
+
+Sau đó điền `NICHE` và chọn nguồn AI trong `.env`, tạo video, rồi xem và duyệt tại http://127.0.0.1:8765:
+```bash
+.venv/Scripts/python -m studio make "chủ đề của bạn"
+.venv/Scripts/python -m studio web
+```
+
+Các lệnh bên dưới viết gọn là `python -m studio`; hãy chạy bằng Python trong `.venv`.
+
+## Các kiểu video
+
+| Kiểu (`--style`) | Khung hình | Hình ảnh | Đầu vào |
+| --- | --- | --- | --- |
+| `short` (mặc định) | Dọc | Cảnh quay Pexels, hoặc biểu tượng trên nền màu | Chủ đề |
+| `explainer` | Ngang | Tranh SVG do AI vẽ, hoặc ảnh AI của Agnes | Chủ đề |
+| `review` | Dọc | Ảnh, video bạn tự quay | Tên sản phẩm, thư mục tư liệu |
+| `recap` | Ngang hoặc dọc | Trang truyện, ảnh phim, hoặc ảnh từ AniList | Tên tác phẩm |
+
+### Video dọc ngắn
+```bash
+python -m studio make "cách đọc hóa đơn tiền điện"
+```
+Phụ đề sáng theo từng từ, cảnh quay đổi khoảng mỗi 4 giây. Bỏ trống chủ đề thì lấy dòng tiếp theo trong `topics.txt`, hết thì AI tự chọn.
+
+### Video giải thích
+```bash
+python -m studio make "Con đường tơ lụa" --style explainer --minutes 3
+```
+AI viết lời và vẽ từng cảnh thành ba lớp chuyển động. Tranh gốc `art-*.svg` và ảnh bìa `thumbnail.jpg` nằm cạnh video. Một video tốn nhiều lượt gọi AI.
+
+Đặt `AGNES_API_KEY` để dùng ảnh AI thay tranh SVG. Mô tả cảnh khi đó được gửi tới dịch vụ Agnes.
+
+### Giới thiệu sản phẩm
+```bash
+python -m studio make "Đèn bàn" --style review --media tu-lieu/den-ban
+```
+Thư mục cần ảnh hoặc video của bạn và `notes.txt` ghi những điều có thật về sản phẩm. Tên trùng với một dòng trong `products.csv` (mẫu: `products.example.csv`) thì link tiếp thị được gắn vào mô tả và ghi rõ trong video.
+
+### Review phim, anime, manga
+```bash
+python -m studio make "Sousou no Frieren" --style recap                        # ảnh từ AniList
+python -m studio make "Tên truyện" --style recap --kind manga --media thu-muc   # trang truyện của bạn
+python -m studio make "Tên phim" --style recap --kind movie --media thu-muc     # ảnh phim + notes.txt
+```
+
+| Tùy chọn | Tác dụng |
+| --- | --- |
+| `--vertical` | Khung dọc |
+| `--ltr` | Truyện đọc trái sang phải (manhwa, comic); mặc định phải sang trái |
+| `--minutes` | Độ dài mong muốn (xấp xỉ), mặc định 2 |
+
+- Trang manga được tách thành từng khung theo đường rãnh. Trang xếp khung lệch hoặc tràn viền có thể không tách được.
+- Với `claude_cli`, `codex` hoặc `anthropic`, AI xem ảnh và chọn khung khớp với từng câu kể, tối đa 120 ảnh mỗi video. Nguồn khác thì ảnh xếp lần lượt.
+- Đặt tên file theo thứ tự đọc. `notes.txt` ghi tình tiết và cảm nhận của bạn.
+- Video recap luôn chờ duyệt.
+
+## Lệnh
+
 | Lệnh | Việc |
 | --- | --- |
-| `python -m studio make "chủ đề"` | Tạo một video |
-| `python -m studio list` | Xem danh sách; video nằm trong `data/videos/<id>/video.mp4` |
-| `python -m studio approve <id>` / `reject <id>` | Duyệt hoặc bỏ |
-| `python -m studio web` | Xem và duyệt video trên trình duyệt, sao chép mô tả để đăng TikTok |
-| `python -m studio publish` | Đăng video đã duyệt |
-| `python -m studio run` | Tạo `PER_RUN` video và đăng video đã duyệt |
+| `make [chủ đề]` | Tạo một video |
+| `web` | Xem và duyệt trên trình duyệt, sao chép mô tả |
+| `list` | Danh sách video; file nằm ở `data/videos/<id>/video.mp4` |
+| `approve <id>`, `reject <id>` | Duyệt hoặc bỏ |
+| `publish` | Đăng video đã duyệt |
+| `auto` | Một nhịp tự vận hành |
+| `status` | Còn thiếu cấu hình gì để tự chạy |
+| `check` | Thử các nguồn AI (tốn một ít hạn mức) |
+| `prompt [chủ đề]` | In lời nhắc để dán vào AI bản web |
+| `auth-youtube` | Cấp quyền cho kênh YouTube |
 
-`topics.txt`: mỗi dòng một chủ đề, dùng lần lượt.
+Với `short`, `explainer` và `recap`, nếu lỗi giữa chừng thì chạy lại đúng lệnh cũ để làm tiếp.
 
-Phụ đề khớp theo từng từ, cảnh quay đổi khoảng mỗi 4 giây. Hai cách làm này tham khảo từ [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo).
+## Cấu hình
 
-## Giọng đọc
-`TTS_CHAIN` là thứ tự thử, ví dụ `elevenlabs,openai,edge`. `openai` dùng `OPENAI_API_KEY` (hoặc máy chủ tương thích qua `OPENAI_TTS_URL`). Phụ đề sáng theo từng từ chỉ có với `edge`; dịch vụ khác hiện phụ đề theo cụm.
+Mọi cấu hình nằm trong `.env`; từng biến được chú thích trong [.env.example](.env.example).
 
-## Video giải thích (ngang 16:9, thử nghiệm)
-```bash
-python -m studio make "Con đường tơ lụa" --style explainer
-```
-AI viết lời và tự vẽ từng cảnh bằng SVG ba lớp, hệ thống cho các lớp chuyển động. Tranh gốc `art-*.svg` nằm cạnh video. Một video tốn nhiều lượt gọi AI. Hãy kiểm tra sự kiện trước khi đăng.
+### Nguồn AI
+`LLM_CHAIN` là thứ tự thử, ví dụ `LLM_CHAIN=claude_cli,codex`.
 
-Nếu lỗi giữa chừng, chạy lại đúng lệnh cũ để làm tiếp. Có `AGNES_API_KEY` thì mỗi cảnh dùng một ảnh AI của Agnes thay cho tranh SVG. Nội dung mô tả cảnh được gửi tới dịch vụ này; hãy đọc điều khoản của họ trước khi dùng cho video kiếm tiền.
-
-Video dài: thêm `--minutes 6`. Mỗi phút khoảng 5 cảnh, mỗi cảnh một lượt gọi AI. Ảnh bìa `thumbnail.jpg` được tạo sẵn.
-
-## Video giới thiệu sản phẩm
-Tạo thư mục chứa ảnh, video bạn tự quay và `notes.txt` ghi những điều có thật về sản phẩm, rồi chạy:
-```bash
-python -m studio make "Tên sản phẩm" --style review --media duong-dan-thu-muc
-```
-Tên trùng với `products.csv` thì link tiếp thị được gắn vào mô tả.
-
-## Dùng AI không cần API key
-| Cách | Cấu hình | Ghi chú |
-| --- | --- | --- |
-| Dán tay vào web (ChatGPT, Claude, Gemini bản free) | Không cần | `python -m studio prompt "chủ đề"`, dán vào web, lưu câu trả lời vào `reply.json`, chạy `python -m studio make "chủ đề" --script reply.json` |
-| Codex CLI | `npm i -g @openai/codex`, `codex login`, `LLM_CHAIN=codex` | Đăng nhập bằng tài khoản ChatGPT; gói nào được dùng và hạn mức do OpenAI quy định |
-| Claude Code CLI | Cài Claude Code, đăng nhập, `LLM_CHAIN=claude_cli` | Cần gói trả phí (Pro trở lên), gói Claude free không dùng được |
-| Model chạy trên máy (Ollama) | `LOCAL_BASE_URL=http://127.0.0.1:11434/v1`, `LOCAL_MODEL=<tên model>` | Miễn phí, chất lượng tùy model và phần cứng |
-
-Ngoài ra:
-
-| Nguồn | Cấu hình trong `.env` |
+| Tên | Cần gì |
 | --- | --- |
-| Gemini CLI | `npm i -g @google/gemini-cli`, đăng nhập Google, `LLM_CHAIN=gemini_cli` |
-| OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI | `<TÊN>_API_KEY`, `<TÊN>_MODEL`, thêm tên vào `LLM_CHAIN` |
-| CLI khác | `AI_COMMAND=<lệnh>`, `LLM_CHAIN=command` |
+| `claude_cli` | Claude Code đã đăng nhập (gói trả phí) |
+| `codex` | Codex đã đăng nhập bằng tài khoản ChatGPT |
+| `gemini_cli` | Gemini CLI đã đăng nhập Google |
+| `anthropic` | `ANTHROPIC_API_KEY` |
+| `openai`, `gemini`, `groq`, `openrouter`, `mistral`, `deepseek`, `xai` | `<TÊN>_API_KEY` và `<TÊN>_MODEL` |
+| `local` | `LOCAL_BASE_URL` và `LOCAL_MODEL` (Ollama, LM Studio) |
+| `command` | `AI_COMMAND`: CLI bất kỳ đọc lời nhắc từ stdin |
 
-Gói miễn phí và hạn mức do từng dịch vụ quy định. `python -m studio check` cho biết nguồn nào đang chạy được.
+Claude Code và Codex đi kèm extension VS Code được tìm thấy tự động; có thể chỉ đường dẫn bằng `CLAUDE_BIN`, `CODEX_BIN`. Hạn mức do từng dịch vụ quy định.
 
-Đã cài extension Claude Code hoặc Codex trong VS Code thì không cần cài thêm CLI, hệ thống tự tìm. Có thể chỉ đường dẫn bằng `CLAUDE_BIN`, `CODEX_BIN`.
+**Không muốn cài gì:** chạy `prompt`, dán vào bản web của một trợ lý AI, lưu câu trả lời vào `reply.json`, rồi `make "chủ đề" --script reply.json`. Dự án không tự động hóa trang web chat vì điều khoản các dịch vụ không cho phép.
 
-Dự án không tự động hóa trang web chat: điều khoản của các dịch vụ không cho phép và tài khoản có thể bị khóa.
+### Giọng đọc
+`TTS_CHAIN` nhận `edge` (miễn phí), `openai`, `elevenlabs`, ví dụ `elevenlabs,edge`. `edge` dùng thư viện không chính thức `edge-tts`, hay ngắt kết nối và có thể ngừng hoạt động; hãy xem điều khoản trước khi dùng thương mại. Phụ đề sáng từng từ chỉ có với `edge`.
 
-## Làm video hay hơn và có doanh thu
-- `PEXELS_API_KEY` (nên có): cảnh quay thật theo từng đoạn. Không có thì hiện biểu tượng minh họa trên nền màu hoặc ảnh trong `assets/`.
-- `assets/music/*.mp3`: nhạc nền (chỉ dùng nhạc bạn có quyền dùng).
-- `products.csv` (mẫu: `products.example.csv`): AI gợi ý sản phẩm khi liên quan, gắn link tiếp thị và ghi rõ trong video lẫn mô tả.
-- Lượt xem YouTube được lấy về mỗi lần `run`, AI dựa vào đó chọn góc nhìn tiếp theo.
+### Hình và nhạc
+| Cấu hình | Tác dụng |
+| --- | --- |
+| `PEXELS_API_KEY` | Cảnh quay thật cho video ngắn (nên có) |
+| `assets/*.jpg`, `*.png` | Ảnh nền riêng khi không có cảnh quay |
+| `assets/music/*.mp3` | Nhạc nền cho `short`, `explainer`, `review`; chỉ dùng nhạc bạn có quyền |
 
-Chạy mỗi ngày trên Windows:
+## Tự vận hành
+
 ```powershell
-schtasks /Create /TN ChannelStudio /SC DAILY /ST 08:00 /TR "cmd /c cd /d D:\channel-studio && .venv\Scripts\python -m studio run >> data\run.log 2>&1"
+./setup.ps1 -Schedule    # Windows: chạy "auto" mỗi giờ
 ```
 
-## Nối nền tảng
-- **YouTube:** Google Cloud Console → bật YouTube Data API v3 → tạo OAuth client loại Desktop → điền ID và secret → `python -m studio auth-youtube`. Project chưa qua kiểm duyệt API thì video tải lên bị khóa ở chế độ riêng tư. App để chế độ "Testing" thì refresh token hết hạn sau 7 ngày.
-- **Facebook:** tạo app ở developers.facebook.com, lấy Page access token dài hạn có quyền `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`.
-- **TikTok:** đăng ký app ở developers.tiktok.com, xin scope `video.upload`, tự lấy refresh token. Video vào hộp nháp, bạn bấm đăng trong app.
+Mỗi nhịp: nhận lệnh duyệt, đăng video đã duyệt, làm video mới nếu hôm nay chưa đủ, dọn file cũ. Hỗ trợ kiểu `short` và `explainer` (biến `STYLE`).
 
-## Kiếm tiền
-Hệ thống không tự tạo ra tiền. Nguồn thu là chia sẻ quảng cáo của nền tảng (sau khi đạt điều kiện từng nơi) và link tiếp thị liên kết (`AFFILIATE_LINK`).
-Nền tảng hạn chế nội dung sản xuất hàng loạt, lặp lại: hãy chọn ngách hẹp, sửa kịch bản theo trải nghiệm của bạn và duyệt trước khi đăng. Nhớ bật nhãn nội dung AI khi đăng tay.
+- **Chốt chất lượng:** AI chấm kịch bản và viết lại nếu điểm thấp; sau khi dựng kiểm tra độ dài, âm lượng, đoạn câm, màn hình đen và trùng ý.
+- **Duyệt từ điện thoại:** đặt `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Bot gửi video kèm nút Duyệt/Bỏ; lệnh được xử lý ở nhịp kế tiếp.
+- **Tự duyệt (tắt mặc định):** `AUTO_APPROVE=1` chỉ đăng video qua hết các chốt. AI chấm AI không thay được việc kiểm chứng sự thật.
+- **Khi lỗi:** làm tiếp từ bản nháp; lỗi 3 lần liên tiếp thì nghỉ 6 giờ; đăng lỗi thì giãn dần thời gian thử lại.
+- Máy phải đang bật và đã đăng nhập Windows. Nhật ký ở `data/run.log`.
 
-## Lưu ý
-- Giọng đọc dùng `edge-tts`, một thư viện không chính thức gọi dịch vụ giọng đọc của Microsoft Edge: đôi lúc ngắt kết nối (đã tự thử lại) và có thể ngừng hoạt động hẳn, và cần xem điều khoản trước khi dùng thương mại.
-- Phần đăng bài mới kiểm thử bằng phản hồi giả lập.
+Giới hạn mỗi ngày đặt bằng `PER_DAY`, `PUBLISH_PER_DAY`, `MAX_PENDING`.
+
+## Đăng lên nền tảng
+
+| Nền tảng | Cách nối | Giới hạn |
+| --- | --- | --- |
+| YouTube | Google Cloud Console → bật YouTube Data API v3 → OAuth client loại Desktop → điền ID, secret → `auth-youtube` | Project chưa kiểm duyệt API thì video bị khóa riêng tư. App ở chế độ "Testing" thì token hết hạn sau 7 ngày |
+| Facebook Reels | Tạo app tại developers.facebook.com, lấy Page token dài hạn có quyền `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` | Cần Page |
+| TikTok | Tạo app tại developers.tiktok.com, xin scope `video.upload`, tự lấy refresh token | Video vào hộp nháp, bạn bấm đăng trong app |
+
+## Mức độ đã kiểm thử
+
+| Phần | Tình trạng |
+| --- | --- |
+| `short`, `explainer` | Đã tạo video thật |
+| `recap` anime với ảnh AniList | Đã tạo video thật |
+| Tách khung truyện | Kiểm thử tự động và trên trang tự tạo, chưa thử trên nhiều bộ truyện |
+| AI đọc ảnh, `recap` phim, `review` sản phẩm | Kiểm thử tự động với AI giả lập |
+| Tự vận hành và Telegram | Kiểm thử tự động, chưa chạy thật |
+| Đăng YouTube, Facebook, TikTok | Chưa thử với tài khoản thật |
+| Pexels, Agnes, giọng OpenAI và ElevenLabs | Chưa thử với key thật |
+
+Chạy kiểm thử:
+```bash
+pip install pytest
+python -m pytest -q
+```
+
+## Bản quyền, chính sách và doanh thu
+
+- **Ảnh phim và trang truyện** thuộc về tác giả, nhà phát hành. Ghi nguồn không thay cho giấy phép; video có thể bị khiếu nại, gỡ hoặc tắt kiếm tiền. Hãy bình luận bằng ý của bạn, dùng ít hình, không đăng lại cả chương hay cảnh phim.
+- **AniList:** đọc điều khoản API trước khi dùng cho kênh kiếm tiền.
+- **Nội dung hàng loạt:** các nền tảng hạn chế video lặp lại theo khuôn. Chọn ngách hẹp, thêm trải nghiệm của bạn và duyệt trước khi đăng.
+- **Nội dung AI:** bật nhãn nội dung AI khi đăng tay.
+- **Doanh thu** đến từ chia sẻ quảng cáo (sau khi đạt điều kiện của nền tảng) và link tiếp thị liên kết (`products.csv`, `AFFILIATE_LINK`). Công cụ này không bảo đảm thu nhập.
+
+## Cấu trúc mã nguồn
+
+| File trong `studio/` | Nhiệm vụ |
+| --- | --- |
+| `__main__.py`, `config.py` | Dòng lệnh, cấu hình |
+| `script.py`, `video.py` | Kịch bản và dựng video ngắn |
+| `explainer.py`, `images.py` | Video giải thích, ảnh AI |
+| `review.py` | Giới thiệu sản phẩm |
+| `recap.py`, `panels.py` | Review phim/anime/manga, tách khung truyện |
+| `llm.py`, `tts.py` | Nguồn AI, giọng đọc |
+| `pipeline.py`, `publish.py`, `youtube_auth.py` | Trạng thái video, đăng lên nền tảng |
+| `quality.py`, `autopilot.py`, `notify.py` | Chốt chất lượng, tự vận hành, Telegram |
+| `web.py` | Trang duyệt video |
+
+Kiểm thử nằm trong `tests/`.
+
+Tham khảo ý tưởng từ [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) (phụ đề theo từng từ, đổi cảnh), [agnes-video-generator](https://github.com/lcy362/agnes-video-generator) (ảnh AI), [manga-recap](https://github.com/ai-pix/manga-recap) và [recaper](https://github.com/Quinntas/recaper) (tách khung, gắn lời kể với khung).
