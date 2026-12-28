@@ -1,0 +1,40 @@
+# Channel Studio
+
+Tự viết kịch bản, đọc giọng, dựng video dọc và đăng lên YouTube Shorts, Facebook Reels, TikTok.
+
+## Cài đặt
+```bash
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt   # Linux/macOS: .venv/bin/pip
+cp .env.example .env                            # điền NICHE và khóa AI
+.venv/Scripts/python -m studio make --script sample-script.json   # thử không cần khóa AI
+```
+
+## Dùng
+| Lệnh | Việc |
+| --- | --- |
+| `python -m studio make "chủ đề"` | Tạo một video |
+| `python -m studio list` | Xem danh sách; video nằm trong `data/videos/<id>/video.mp4` |
+| `python -m studio approve <id>` / `reject <id>` | Duyệt hoặc bỏ |
+| `python -m studio publish` | Đăng video đã duyệt |
+| `python -m studio run` | Tạo `PER_RUN` video và đăng video đã duyệt |
+
+`topics.txt`: mỗi dòng một chủ đề, dùng lần lượt. Ảnh nền riêng đặt trong `assets/`.
+
+Chạy mỗi ngày trên Windows:
+```powershell
+schtasks /Create /TN ChannelStudio /SC DAILY /ST 08:00 /TR "cmd /c cd /d D:\channel-studio && .venv\Scripts\python -m studio run >> data\run.log 2>&1"
+```
+
+## Nối nền tảng
+- **YouTube:** Google Cloud Console → bật YouTube Data API v3 → tạo OAuth client loại Desktop → điền ID và secret → `python -m studio auth-youtube`. Project chưa qua kiểm duyệt API thì video tải lên bị khóa ở chế độ riêng tư. App để chế độ "Testing" thì refresh token hết hạn sau 7 ngày.
+- **Facebook:** tạo app ở developers.facebook.com, lấy Page access token dài hạn có quyền `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`.
+- **TikTok:** đăng ký app ở developers.tiktok.com, xin scope `video.upload`, tự lấy refresh token. Video vào hộp nháp, bạn bấm đăng trong app.
+
+## Kiếm tiền
+Hệ thống không tự tạo ra tiền. Nguồn thu là chia sẻ quảng cáo của nền tảng (sau khi đạt điều kiện từng nơi) và link tiếp thị liên kết (`AFFILIATE_LINK`).
+Nền tảng hạn chế nội dung sản xuất hàng loạt, lặp lại: hãy chọn ngách hẹp, sửa kịch bản theo trải nghiệm của bạn và duyệt trước khi đăng. Nhớ bật nhãn nội dung AI khi đăng tay.
+
+## Lưu ý
+- Giọng đọc dùng `edge-tts`, một thư viện không chính thức gọi dịch vụ giọng đọc của Microsoft Edge: đôi lúc ngắt kết nối (đã tự thử lại) và có thể ngừng hoạt động hẳn, và cần xem điều khoản trước khi dùng thương mại.
+- Phần đăng bài mới kiểm thử bằng phản hồi giả lập.

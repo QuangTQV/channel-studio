@@ -1,0 +1,51 @@
+import argparse
+import sys
+
+from . import config, pipeline, publish, youtube_auth
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    config.load_env()
+    parser = argparse.ArgumentParser(prog="studio")
+    sub = parser.add_subparsers(dest="command", required=True)
+    make = sub.add_parser("make", help="tạo một video")
+    make.add_argument("topic", nargs="?", default="")
+    make.add_argument("--script", default="", help="dùng kịch bản JSON tự viết")
+    sub.add_parser("list")
+    for name in ("approve", "reject"):
+        sub.add_parser(name).add_argument("id")
+    sub.add_parser("publish", help="đăng video đã duyệt")
+    sub.add_parser("run", help="tạo PER_RUN video rồi đăng video đã duyệt")
+    sub.add_parser("auth-youtube")
+    args = parser.parse_args()
+
+    if args.command == "make":
+        meta = pipeline.make(args.topic, args.script)
+        print(meta["id"], meta["status"], meta["title"], "\n", pipeline.folder() / meta["id"] / "video.mp4")
+    elif args.command == "list":
+        for m in pipeline.videos():
+            print(m["id"], m["status"], ",".join(m["posted"]) or "-", m["title"])
+    elif args.command in ("approve", "reject"):
+        pipeline.set_status(args.id, "approved" if args.command == "approve" else "rejected")
+    elif args.command == "auth-youtube":
+        youtube_auth.run()
+    else:
+        failed = False
+        if args.command == "run":
+            waiting = sum(m["status"] == "review" for m in pipeline.videos())
+            # Chưa duyệt kịp thì không làm thêm, tránh tốn tiền AI cho video tồn đọng.
+            for _ in range(max(0, int(config.get("PER_RUN", "1")) - waiting)):
+                try:
+                    print("Đã tạo:", pipeline.make()["title"])
+                except Exception as error:  # vẫn đăng các video đã duyệt
+                    print("Tạo video lỗi:", error)
+                    failed = True
+        if not publish.configured():
+            print("Chưa cấu hình nền tảng nào trong .env")
+        print("\n".join(pipeline.publish_approved()))
+        sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

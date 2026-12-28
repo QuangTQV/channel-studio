@@ -1,0 +1,32 @@
+"""Viết kịch bản video ngắn."""
+
+import json
+import re
+
+from . import config, llm
+
+SYSTEM = """Bạn viết kịch bản video dọc 30-60 giây bằng tiếng Việt.
+Chỉ trả về JSON: {"title": "dưới 90 ký tự", "description": "2-3 câu", "hashtags": ["..."], "scenes": [{"text": "chữ trên màn hình, tối đa 12 từ", "voice": "lời đọc 1-3 câu"}]}
+4-7 cảnh, cảnh đầu phải gây tò mò. Mỗi video có một ví dụ hoặc góc nhìn cụ thể, không chung chung.
+Không bịa số liệu, không hứa lợi nhuận, không khuyên về y tế hay đầu tư cụ thể, không dùng nội dung có bản quyền."""
+
+
+def parse(text: str) -> dict:
+    found = re.search(r"\{.*\}", text, re.S)
+    if not found:
+        raise ValueError("Model không trả về JSON")
+    data = json.loads(found.group())
+    scenes = [{"text": str(s["text"]).strip(), "voice": str(s["voice"]).strip()} for s in data["scenes"]]
+    if not data.get("title") or not 1 <= len(scenes) <= 12 or not all(s["text"] and s["voice"] for s in scenes):
+        raise ValueError("Kịch bản thiếu tiêu đề hoặc cảnh")
+    return {"title": str(data["title"]).strip()[:95], "description": str(data.get("description", "")).strip(),
+            "hashtags": [str(h).lstrip("#").replace(" ", "") for h in data.get("hashtags", [])][:8], "scenes": scenes}
+
+
+def write(topic: str, previous: list[str]) -> dict:
+    user = (f"Chủ đề kênh: {config.get('NICHE', 'kiến thức đời sống')}\nVideo này: {topic or 'tự chọn một ý mới'}\n"
+            f"Đã làm, không lặp lại: {'; '.join(previous[-30:])}")
+    result = llm.complete(SYSTEM, user)
+    if not result:
+        raise RuntimeError("Chưa gọi được AI. Đặt ANTHROPIC_API_KEY hoặc LOCAL_BASE_URL + LOCAL_MODEL, hoặc dùng --script file.json")
+    return parse(result[0])
