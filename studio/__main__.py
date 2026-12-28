@@ -12,6 +12,7 @@ def main() -> None:
     make = sub.add_parser("make", help="tạo một video")
     make.add_argument("topic", nargs="?", default="")
     make.add_argument("--script", default="", help="dùng kịch bản JSON tự viết")
+    sub.add_parser("prompt", help="in lời nhắc để dán vào AI bản web").add_argument("topic", nargs="?", default="")
     sub.add_parser("list")
     sub.add_parser("web", help="trang duyệt video")
     for name in ("approve", "reject"):
@@ -24,6 +25,8 @@ def main() -> None:
     if args.command == "make":
         meta = pipeline.make(args.topic, args.script)
         print(meta["id"], meta["status"], meta["title"], "\n", pipeline.folder() / meta["id"] / "video.mp4")
+    elif args.command == "prompt":
+        print(pipeline.prompt(args.topic))
     elif args.command == "list":
         for m in pipeline.videos():
             print(m["id"], m["status"], ",".join(m["posted"]) or "-", m["title"])

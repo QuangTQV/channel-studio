@@ -26,12 +26,15 @@ def parse(text: str) -> dict:
             "product": str(data.get("product") or "").strip()}
 
 
-def write(topic: str, previous: list[str], best: list[str] = (), products: list[str] = ()) -> dict:
-    user = (f"Chủ đề kênh: {config.get('NICHE', 'kiến thức đời sống')}\nVideo này: {topic or 'tự chọn một ý mới'}\n"
+def request(topic: str, previous: list[str], best: list[str] = (), products: list[str] = ()) -> str:
+    return (f"Chủ đề kênh: {config.get('NICHE', 'kiến thức đời sống')}\nVideo này: {topic or 'tự chọn một ý mới'}\n"
             f"Đã làm, không lặp lại: {'; '.join(previous[-30:])}\n"
             f"Video nhiều lượt xem nhất (học cách chọn góc nhìn, không chép lại): {'; '.join(best) or 'chưa có'}\n"
             f"Sản phẩm có thể gợi ý: {'; '.join(products) or 'không có'}")
-    result = llm.complete(SYSTEM, user)
+
+
+def write(topic: str, previous: list[str], best: list[str] = (), products: list[str] = ()) -> dict:
+    result = llm.complete(SYSTEM, request(topic, previous, best, products))
     if not result:
         raise RuntimeError("Chưa gọi được AI. Đặt ANTHROPIC_API_KEY hoặc LOCAL_BASE_URL + LOCAL_MODEL, hoặc dùng --script file.json")
     return parse(result[0])

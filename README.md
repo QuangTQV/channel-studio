@@ -24,6 +24,16 @@ Windows: `./setup.ps1` làm các bước trên; `./setup.ps1 -Schedule` đặt l
 
 `topics.txt`: mỗi dòng một chủ đề, dùng lần lượt.
 
+## Dùng AI không cần API key
+| Cách | Cấu hình | Ghi chú |
+| --- | --- | --- |
+| Dán tay vào web (ChatGPT, Claude, Gemini bản free) | Không cần | `python -m studio prompt "chủ đề"`, dán vào web, lưu câu trả lời vào `reply.json`, chạy `python -m studio make "chủ đề" --script reply.json` |
+| Codex CLI | `npm i -g @openai/codex`, `codex login`, `LLM_CHAIN=codex` | Đăng nhập bằng tài khoản ChatGPT; gói nào được dùng và hạn mức do OpenAI quy định |
+| Claude Code CLI | Cài Claude Code, đăng nhập, `LLM_CHAIN=claude_cli` | Cần gói trả phí (Pro trở lên), gói Claude free không dùng được |
+| Model chạy trên máy (Ollama) | `LOCAL_BASE_URL=http://127.0.0.1:11434/v1`, `LOCAL_MODEL=<tên model>` | Miễn phí, chất lượng tùy model và phần cứng |
+
+Dự án không tự động hóa trang web chat: điều khoản của các dịch vụ không cho phép và tài khoản có thể bị khóa.
+
 ## Làm video hay hơn và có doanh thu
 - `PEXELS_API_KEY`: ảnh minh họa theo từng cảnh. Không có thì dùng ảnh trong `assets/`.
 - `assets/music/*.mp3`: nhạc nền (chỉ dùng nhạc bạn có quyền dùng).

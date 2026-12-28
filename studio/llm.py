@@ -3,6 +3,10 @@ SDK của nhà cung cấp chỉ được import trong file này."""
 
 import logging
 import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 
 import httpx
 
@@ -47,7 +51,31 @@ def _local(system: str, user: str) -> str | None:
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S)
 
 
-PROVIDERS = {"anthropic": _anthropic, "local": _local}
+def _run_cli(name: str, args: list[str], prompt: str, output: str = "") -> str | None:
+    """Gọi CLI chính thức đã đăng nhập bằng tài khoản. Chạy trong thư mục trống, lời nhắc đi qua stdin."""
+    program = shutil.which(name)
+    if not program:
+        log.warning("Chưa cài %s", name)
+        return None
+    with tempfile.TemporaryDirectory() as scratch:
+        done = subprocess.run([program, *args], input=prompt, cwd=scratch, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=300)
+        if done.returncode:
+            log.warning("%s thoát mã %s (chưa đăng nhập hoặc hết hạn mức?)", name, done.returncode)
+            return None
+        return (Path(scratch) / output).read_text(encoding="utf-8") if output else done.stdout
+
+
+def _codex(system: str, user: str) -> str | None:
+    return _run_cli("codex", ["exec", "--skip-git-repo-check", "--sandbox", "read-only",
+                              "--output-last-message", "reply.txt", "-"], f"{system}\n\n{user}", "reply.txt")
+
+
+def _claude_cli(system: str, user: str) -> str | None:
+    return _run_cli("claude", ["-p"], f"{system}\n\n{user}")
+
+
+PROVIDERS = {"anthropic": _anthropic, "local": _local, "codex": _codex, "claude_cli": _claude_cli}
 
 
 def complete(system: str, user: str) -> tuple[str, str] | None:

@@ -49,6 +49,12 @@ def best_titles(limit: int = 5) -> list[str]:
     return [m["title"] for m in sorted(seen, key=lambda m: -m["views"])[:limit]]
 
 
+def prompt(topic: str = "") -> str:
+    """Lời nhắc để dán vào bản web của một trợ lý AI bất kỳ."""
+    titles = [m["title"] for m in videos()]
+    return f"{script.SYSTEM}\n\n{script.request(topic or next_topic(), titles, best_titles(), list(products()))}"
+
+
 def make(topic: str = "", script_file: str = "", voice=video.speak) -> dict:
     topic = topic or next_topic()
     if script_file:
