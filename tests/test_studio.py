@@ -461,3 +461,21 @@ def test_recap_attaches_and_discloses_affiliate_link(monkeypatch, tmp_path):
     monkeypatch.delenv("AFFILIATE_LINK", raising=False)
     meta = recap.make("Phim", "movie", str(media), voice=tone)
     assert meta["link"] == "https://x.test/mua" and pipeline.caption(meta).startswith("Link tiếp thị liên kết")
+
+
+def test_open_webcomic_episode_is_downloaded_with_translation_fallback():
+    from studio import sources
+
+    index = [{"name": "ep02_X", "translated_languages": ["en"],
+              "pages": {"1": "P01.jpg", "2": "P02.jpg", "cover": "c.jpg", "credits": "k.jpg"}}]
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        return httpx.Response(200, json=index) if request.url.path.endswith(".json") else httpx.Response(200, content=b"x")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert [p.name for p in sources.pages("pepper:2", client)[0]] == ["0001.jpg", "0002.jpg"]
+    assert seen[1:] == ["/0_sources/ep02_X/low-res/en_P01.jpg", "/0_sources/ep02_X/low-res/en_P02.jpg"]
+    with pytest.raises(RuntimeError):
+        sources.pages("pepper:99", client)

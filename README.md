@@ -105,6 +105,11 @@ python -m studio make "https://anilist.co/manga/118586" --style recap           
 
 `--media` nhận thư mục ảnh, file `.cbz`, `.zip`, `.pdf`, hoặc link tải thẳng tới các file đó (tối đa 400 trang). Công cụ không lấy ảnh từ trang web đọc truyện.
 
+Muốn thử toàn bộ luồng với truyện được phép dùng lại, hãy lấy thẳng một tập [Pepper&Carrot](https://www.peppercarrot.com) của David Revoy (CC BY 4.0, ưu tiên bản tiếng Việt, tự ghi công trong mô tả):
+```bash
+python -m studio make "Pepper và Carrot: lọ thuốc bay" --style recap --media pepper:1
+```
+
 | Tùy chọn | Tác dụng |
 | --- | --- |
 | `--vertical` | Khung dọc |

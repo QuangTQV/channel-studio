@@ -1,6 +1,6 @@
 """Lấy ảnh truyện từ thư mục, file .cbz/.zip/.pdf hoặc link tải thẳng tới file đó.
 
-Cố ý không đọc trang web truyện: chỉ nhận file bạn có trong tay hoặc được gửi link tải.
+Cố ý không cào trang web đọc truyện: chỉ nhận file bạn có, link tải thẳng, hoặc webcomic mở Pepper&Carrot.
 """
 
 import hashlib
@@ -17,6 +17,8 @@ PHOTOS = (".jpg", ".jpeg", ".png", ".webp")
 MAX_DOWNLOAD = 500 * 1024 * 1024
 MAX_UNPACKED = 1024 * 1024 * 1024
 MAX_PAGES = 400
+# Webcomic của David Revoy, giấy phép CC BY 4.0: được dùng lại kể cả thương mại khi ghi tác giả.
+PEPPER = "https://www.peppercarrot.com/0_sources"
 
 
 def natural(name) -> list:
@@ -61,8 +63,34 @@ def render_pdf(source: Path, out: Path) -> None:
         document.close()
 
 
+def pepper_episode(media: str) -> int | None:
+    found = re.fullmatch(r"pepper:(\d+)", media.strip().lower())
+    return int(found.group(1)) if found else None
+
+
+def pepper_pages(number: int, client: httpx.Client | None = None) -> tuple[list[Path], Path]:
+    """Các trang truyện của một tập (bỏ bìa, trang tên và trang ghi công); ưu tiên bản tiếng Việt."""
+    index = (client or httpx).get(f"{PEPPER}/episodes-v1.json", timeout=60, follow_redirects=True).raise_for_status().json()
+    episode = next((e for e in index if e["name"].startswith(f"ep{number:02d}_")), None)
+    if not episode:
+        raise RuntimeError(f"Pepper&Carrot không có tập {number}")
+    language = "vi" if "vi" in episode["translated_languages"] else "en"
+    out = config.data_dir() / "sources" / f"pepper-{number}"
+    out.mkdir(parents=True, exist_ok=True)
+    numbered = sorted((int(k), v) for k, v in episode["pages"].items() if k.isdigit())
+    for page, name in numbered[:MAX_PAGES]:
+        path = out / f"{page:04d}.jpg"
+        if not path.exists():
+            partial = out / "download"
+            download(f"{PEPPER}/{episode['name']}/low-res/{language}_{Path(name).name}", partial, client)
+            partial.replace(path)
+    return sorted(out.glob("*.jpg"), key=natural), out
+
+
 def pages(media: str, client: httpx.Client | None = None) -> tuple[list[Path], Path | None]:
     """Trả (ảnh theo thứ tự đọc, thư mục tạm cần xóa sau khi dựng)."""
+    if pepper_episode(media) is not None:
+        return pepper_pages(pepper_episode(media), client)
     if not media.startswith(("http://", "https://")):
         source = Path(media)
         if source.is_dir():

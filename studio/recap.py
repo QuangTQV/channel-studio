@@ -242,6 +242,9 @@ def make(title: str, kind: str = "anime", media: str = "", vertical: bool = Fals
     link = anilist_link(title)
     if link:
         kind = link[0].lower()
+    episode = sources.pepper_episode(media)
+    if episode is not None:
+        kind, right_to_left = "manga", False
     files, temporary = sources.pages(media) if media else ([], None)
     notes = Path(notes_file) if notes_file else (Path(media) / "notes.txt" if media and Path(media).is_dir() else None)
     if notes_file and not notes.is_file():
@@ -252,7 +255,9 @@ def make(title: str, kind: str = "anime", media: str = "", vertical: bool = Fals
     if kind == "movie" and not (files and noted):
         raise RuntimeError("Review phim cần --media có ảnh và ghi chú (notes.txt hoặc --notes)")
     info = {"facts": "", "pictures": []}
-    if kind != "movie":
+    if episode is not None:
+        info["facts"] = f"Webcomic Pepper&Carrot của David Revoy, tập {episode}."
+    elif kind != "movie":
         try:
             info = lookup(title, kind)
         except (RuntimeError, httpx.HTTPError, KeyError, TypeError):
@@ -304,7 +309,12 @@ def make(title: str, kind: str = "anime", media: str = "", vertical: bool = Fals
         shutil.rmtree(temporary, ignore_errors=True)
     ident = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     folder.rename(pipeline.folder() / ident)
-    data["description"] += "\n\nHình ảnh thuộc về tác giả và đơn vị phát hành, dùng để bình luận."
+    if episode is None:
+        data["description"] += "\n\nHình ảnh thuộc về tác giả và đơn vị phát hành, dùng để bình luận."
+    else:  # CC BY yêu cầu ghi tác giả, giấy phép và việc đã chỉnh sửa
+        data["description"] += (f"\n\nTruyện: Pepper&Carrot tập {episode} của David Revoy, giấy phép CC BY 4.0 "
+                                "(https://creativecommons.org/licenses/by/4.0/). Nguồn và danh sách người dịch: "
+                                "https://www.peppercarrot.com. Video đã cắt khung và thêm lời bình.")
     meta = {"id": ident, "topic": title, "style_name": "short" if vertical else "explainer", **data, "link": link,
             "posted": {}, "errors": {}, "status": "review"}
     pipeline.save(meta)
