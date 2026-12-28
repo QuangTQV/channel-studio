@@ -51,9 +51,25 @@ def _local(system: str, user: str) -> str | None:
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S)
 
 
+BUNDLED = {"claude": "anthropic.claude-code-*/resources/native-binary/claude*",
+           "codex": "openai.chatgpt-*/bin/*/codex*"}
+
+
+def _find(name: str) -> str | None:
+    """CODEX_BIN / CLAUDE_BIN, rồi PATH, rồi bản đi kèm extension VS Code (mới nhất)."""
+    found = config.get(f"{name.upper()}_BIN") or shutil.which(name)
+    if found:
+        return found
+    pattern = BUNDLED.get(name)
+    if not pattern:
+        return None
+    matches = [p for p in (Path.home() / ".vscode" / "extensions").glob(pattern) if p.stem == name]
+    return str(max(matches, key=lambda p: p.stat().st_mtime)) if matches else None
+
+
 def _run_cli(name: str, args: list[str], prompt: str, output: str = "") -> str | None:
     """Gọi CLI chính thức đã đăng nhập bằng tài khoản. Chạy trong thư mục trống, lời nhắc đi qua stdin."""
-    program = shutil.which(name)
+    program = _find(name)
     if not program:
         log.warning("Chưa cài %s", name)
         return None

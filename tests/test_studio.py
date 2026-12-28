@@ -105,9 +105,9 @@ def test_cli_provider_reads_reply_and_skips_when_missing(monkeypatch):
 
     from studio import llm
 
-    monkeypatch.setattr(llm.shutil, "which", lambda name: None)
+    monkeypatch.setattr(llm, "_find", lambda name: None)
     assert llm._codex("s", "u") is None
-    monkeypatch.setattr(llm.shutil, "which", lambda name: sys.executable)
+    monkeypatch.setattr(llm, "_find", lambda name: sys.executable)
     echo = "import sys; open('reply.txt','w',encoding='utf-8').write('ok')"
     assert llm._run_cli("x", ["-c", echo], "Xin chào", "reply.txt") == "ok"
     assert "Sản phẩm" in pipeline.prompt("chủ đề")

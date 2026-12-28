@@ -32,6 +32,8 @@ Windows: `./setup.ps1` làm các bước trên; `./setup.ps1 -Schedule` đặt l
 | Claude Code CLI | Cài Claude Code, đăng nhập, `LLM_CHAIN=claude_cli` | Cần gói trả phí (Pro trở lên), gói Claude free không dùng được |
 | Model chạy trên máy (Ollama) | `LOCAL_BASE_URL=http://127.0.0.1:11434/v1`, `LOCAL_MODEL=<tên model>` | Miễn phí, chất lượng tùy model và phần cứng |
 
+Đã cài extension Claude Code hoặc Codex trong VS Code thì không cần cài thêm CLI, hệ thống tự tìm. Có thể chỉ đường dẫn bằng `CLAUDE_BIN`, `CODEX_BIN`.
+
 Dự án không tự động hóa trang web chat: điều khoản của các dịch vụ không cho phép và tài khoản có thể bị khóa.
 
 ## Làm video hay hơn và có doanh thu
