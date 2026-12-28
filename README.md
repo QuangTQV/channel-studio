@@ -201,7 +201,8 @@ Giới hạn mỗi ngày đặt bằng `PER_DAY`, `PUBLISH_PER_DAY`, `MAX_PENDIN
 | `short`, `explainer` | Đã tạo video thật |
 | `recap` anime với ảnh AniList | Đã tạo video thật |
 | Tách khung truyện | Kiểm thử tự động và trên trang tự tạo, chưa thử trên nhiều bộ truyện |
-| AI đọc ảnh, `recap` phim, `review` sản phẩm | Kiểm thử tự động với AI giả lập |
+| AI đọc ảnh (`recap` manga) | Đã tạo video thật bằng Claude Code, trên trang tự tạo |
+| `recap` phim, `review` sản phẩm | Kiểm thử tự động với AI giả lập |
 | Tự vận hành và Telegram | Kiểm thử tự động, chưa chạy thật |
 | Đăng YouTube, Facebook, TikTok | Chưa thử với tài khoản thật |
 | Pexels, Agnes, giọng OpenAI và ElevenLabs | Chưa thử với key thật |
