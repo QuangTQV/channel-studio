@@ -23,7 +23,8 @@ def main() -> None:
     make.add_argument("--vertical", action="store_true", help="recap khung dọc")
     make.add_argument("--ltr", action="store_true", help="truyện đọc trái sang phải (manhwa, comic)")
     make.add_argument("--minutes", type=float, default=1, help="độ dài video explainer")
-    make.add_argument("--media", default="", help="thư mục ảnh/video và notes.txt cho review")
+    make.add_argument("--media", default="", help="thư mục; với recap còn nhận .cbz, .zip, .pdf hoặc link tải thẳng")
+    make.add_argument("--notes", default="", help="file ghi chú cho recap")
     sub.add_parser("prompt", help="in lời nhắc để dán vào AI bản web").add_argument("topic", nargs="?", default="")
     sub.add_parser("list")
     sub.add_parser("check", help="thử các nguồn AI (tốn một ít hạn mức)")
@@ -45,7 +46,7 @@ def main() -> None:
             if not args.topic:
                 sys.exit("Cần tên tác phẩm")
             meta = recap.make(args.topic, args.kind, args.media, args.vertical, args.minutes if args.minutes != 1 else 2,
-                              right_to_left=not args.ltr)
+                              right_to_left=not args.ltr, notes_file=args.notes)
         elif args.style == "review":
             if not args.topic or not args.media:
                 sys.exit("Cần tên sản phẩm và --media")

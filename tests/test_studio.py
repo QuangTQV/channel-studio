@@ -357,13 +357,13 @@ def test_telegram_accepts_only_own_chat(monkeypatch):
 def test_recap_uses_own_pictures_in_order_and_waits_for_review(monkeypatch, tmp_path):
     from PIL import Image
 
-    from studio import llm, recap
+    from studio import llm, recap, sources
 
     media = tmp_path / "truyen"
     media.mkdir()
     Image.new("RGB", (300, 1500), "blue").save(media / "10.png")  # trang dài, được cuộn
     Image.new("RGB", (640, 360), "red").save(media / "2.png")
-    assert [p.name for p in sorted(media.glob("*.png"), key=recap.natural)] == ["2.png", "10.png"]
+    assert [p.name for p in sorted(media.glob("*.png"), key=sources.natural)] == ["2.png", "10.png"]
     with pytest.raises(RuntimeError):
         recap.make("Phim", "movie", str(media), voice=tone)
     (media / "notes.txt").write_text("Phim hay", encoding="utf-8")
@@ -410,3 +410,37 @@ def test_image_reading_falls_back_when_no_provider_can_see(monkeypatch, tmp_path
     assert llm.see("s", "u", []) == ("thấy", "claude_cli")
     monkeypatch.setenv("LLM_CHAIN", "local")
     assert llm.see("s", "u", []) is None
+
+
+def test_comic_files_and_direct_links_are_unpacked_safely(tmp_path):
+    import io
+    import zipfile
+
+    from PIL import Image
+
+    from studio import sources
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (100, 150), "red").save(buffer, "PNG")
+    book = tmp_path / "truyen.cbz"
+    with zipfile.ZipFile(book, "w") as archive:
+        for name in ("ch1/10.png", "ch1/2.png", "../../thoat.png", "ghi-chu.exe"):
+            archive.writestr(name, buffer.getvalue())
+    found, temporary = sources.pages(str(book))
+    assert [p.name for p in found] == ["0001.png", "0002.png", "0003.png"] and all(p.parent == temporary for p in found)
+    Image.new("RGB", (100, 150)).save(tmp_path / "a.pdf")
+    assert len(sources.pages(str(tmp_path / "a.pdf"))[0]) == 1
+
+    def serve(content):
+        return httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=content)))
+
+    assert len(sources.pages("https://x.test/t.cbz", serve(book.read_bytes()))[0]) == 3
+    with pytest.raises(RuntimeError):
+        sources.pages("https://x.test/chapter-1", serve(b"<html><img src=1.jpg></html>"))
+
+
+def test_anilist_link_selects_exact_work():
+    from studio import recap
+
+    assert recap.anilist_link("https://anilist.co/manga/118586/Frieren/") == ("MANGA", 118586)
+    assert recap.anilist_link("Frieren") is None

@@ -5,3 +5,4 @@ imageio-ffmpeg>=0.5
 Pillow>=10
 pytest>=8
 resvg_py>=0.2
+pypdfium2>=4

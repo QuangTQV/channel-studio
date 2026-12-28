@@ -99,7 +99,11 @@ Thư mục cần ảnh hoặc video của bạn và `notes.txt` ghi những đi�
 python -m studio make "Sousou no Frieren" --style recap                        # ảnh từ AniList
 python -m studio make "Tên truyện" --style recap --kind manga --media thu-muc   # trang truyện của bạn
 python -m studio make "Tên phim" --style recap --kind movie --media thu-muc     # ảnh phim + notes.txt
+python -m studio make "Tên truyện" --style recap --kind manga --media truyen.cbz --notes ghi-chu.txt
+python -m studio make "https://anilist.co/manga/118586" --style recap            # đúng tác phẩm theo link
 ```
+
+`--media` nhận thư mục ảnh, file `.cbz`, `.zip`, `.pdf`, hoặc link tải thẳng tới các file đó (tối đa 400 trang). Công cụ không lấy ảnh từ trang web đọc truyện.
 
 | Tùy chọn | Tác dụng |
 | --- | --- |
@@ -218,7 +222,7 @@ python -m pytest -q
 | `script.py`, `video.py` | Kịch bản và dựng video ngắn |
 | `explainer.py`, `images.py` | Video giải thích, ảnh AI |
 | `review.py` | Giới thiệu sản phẩm |
-| `recap.py`, `panels.py` | Review phim/anime/manga, tách khung truyện |
+| `recap.py`, `panels.py`, `sources.py` | Review phim/anime/manga, tách khung truyện, đọc file truyện |
 | `llm.py`, `tts.py` | Nguồn AI, giọng đọc |
 | `pipeline.py`, `publish.py`, `youtube_auth.py` | Trạng thái video, đăng lên nền tảng |
 | `quality.py`, `autopilot.py`, `notify.py` | Chốt chất lượng, tự vận hành, Telegram |
