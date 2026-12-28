@@ -510,3 +510,45 @@ def test_offline_voice_receives_vietnamese_as_utf8(monkeypatch, tmp_path):
     monkeypatch.setenv("PIPER_MODEL", "x.onnx")
     assert tts.piper("Đường đi", tmp_path / "a.mp3")
     assert seen["env"]["PYTHONUTF8"] == "1" and seen["encoding"] == "utf-8"
+
+
+def test_upload_comic_from_web_page(monkeypatch):
+    import threading
+    import time
+    from http.server import ThreadingHTTPServer
+
+    from pathlib import Path
+
+    from studio import jobs, recap, web
+
+    seen = {}
+
+    def fake(title, kind, media, **options):
+        seen.update(title=title, kind=kind, data=Path(media).read_bytes(), **options)
+        seen["noted"] = Path(options["notes_file"]).read_text(encoding="utf-8")
+        return {"id": "v1"}
+
+    monkeypatch.setattr(recap, "make", fake)
+    jobs.release()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    query = {"name": "tap 1.cbz", "title": "Truyện thử", "minutes": "99", "ltr": "1", "notes": "hay"}
+    token = {"X-Token": web.TOKEN}
+    try:
+        assert "Tạo video từ file truyện" in httpx.get(url).text
+        assert httpx.post(f"{url}/create", params=query, content=b"x", headers={"X-Token": "sai"}).status_code == 403
+        assert httpx.post(f"{url}/create", params={**query, "name": "a.exe"}, content=b"x", headers=token).status_code == 400
+        assert httpx.post(f"{url}/create", params=query, content=b"PK-data", headers=token).status_code == 202
+        for _ in range(100):
+            if not httpx.get(f"{url}/status").json()["running"]:
+                break
+            time.sleep(0.05)
+        assert httpx.get(f"{url}/status").json()["done"] == "v1"
+        assert seen["data"] == b"PK-data" and seen["kind"] == "manga" and seen["noted"] == "hay"
+        assert seen["minutes"] == 6 and seen["right_to_left"] is False
+        assert jobs.claim("đang bận")
+        assert httpx.post(f"{url}/create", params=query, content=b"x", headers=token).status_code == 409
+    finally:
+        jobs.release()
+        server.shutdown()

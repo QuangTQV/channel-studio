@@ -95,6 +95,8 @@ python -m studio make "Đèn bàn" --style review --media tu-lieu/den-ban
 Thư mục cần ảnh hoặc video của bạn và `notes.txt` ghi những điều có thật về sản phẩm. Tên trùng với một dòng trong `products.csv` (mẫu: `products.example.csv`) thì link tiếp thị được gắn vào mô tả và ghi rõ trong video.
 
 ### Review phim, anime, manga
+
+**Không muốn gõ lệnh?** Chạy `python -m studio web`, mở http://127.0.0.1:8765, chọn file `.cbz`, `.zip` hoặc `.pdf`, nhập tên truyện và bấm **Tạo video**. Trang hiện tiến độ, xong thì video nằm ngay bên dưới để bạn duyệt.
 ```bash
 python -m studio make "Sousou no Frieren" --style recap                        # ảnh từ AniList
 python -m studio make "Tên truyện" --style recap --kind manga --media thu-muc   # trang truyện của bạn

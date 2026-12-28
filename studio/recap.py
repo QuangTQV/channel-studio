@@ -259,6 +259,7 @@ def make(title: str, kind: str = "anime", media: str = "", vertical: bool = Fals
     episode = sources.pepper_episode(media)
     if episode is not None:
         kind, right_to_left = "manga", False
+    log.info("Đang đọc trang truyện" if media else "Đang chuẩn bị tư liệu")
     files, temporary = sources.pages(media) if media else ([], None)
     notes = Path(notes_file) if notes_file else (Path(media) / "notes.txt" if media and Path(media).is_dir() else None)
     if notes_file and not notes.is_file():
@@ -295,6 +296,7 @@ def make(title: str, kind: str = "anime", media: str = "", vertical: bool = Fals
                 video._download(url, path)
             files.append(path)
     elif kind == "manga":
+        log.info("Đang tách %s trang thành khung", len(files))
         files = split_pages(files, folder / "panels", right_to_left)
     if len(files) > MAX_PICTURES:
         log.warning("Chỉ dùng %s/%s ảnh đầu; hãy chia nhỏ thành nhiều video", MAX_PICTURES, len(files))
@@ -305,6 +307,7 @@ def make(title: str, kind: str = "anime", media: str = "", vertical: bool = Fals
     else:
         request = (f"Tác phẩm: {title} ({kind})\nĐộ dài: khoảng {wanted} cảnh.\nTư liệu:\n{info['facts']}\n"
                    f"Ghi chú của chủ kênh:\n{noted or 'không có'}")
+        log.info("AI đang đọc ảnh và viết lời kể")
         result = llm.see(SYSTEM + LOOK, f"{request}\nSố ô ảnh: {len(files)}", contact_sheets(files, folder))
         if not result:
             log.warning("Không nguồn AI nào đọc được ảnh, hình sẽ xếp lần lượt")
@@ -315,6 +318,7 @@ def make(title: str, kind: str = "anime", media: str = "", vertical: bool = Fals
         plan.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     # Dòng trong products.csv trùng tên tác phẩm, không có thì dùng link chung.
     link = pipeline.products().get(title) or config.get("AFFILIATE_LINK")
+    log.info("Đang đọc giọng và dựng %s cảnh (bước lâu nhất)", len(data["scenes"]))
     render(data["scenes"], files, folder, (1080, 1920) if vertical else (1920, 1080), voice,
            note="Mô tả có link tiếp thị liên kết" if link else "")
     for name in ("official", "panels"):
